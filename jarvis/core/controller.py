@@ -131,8 +131,7 @@ class AssistantController(QObject):
     def start_voice_engine(self):
         if self._wake_worker and self._wake_worker.isRunning():
             return
-        self._set_state("standby")
-        self._set_status("Démarrage du système vocal…")
+        self._set_state("starting")
         self._set_microphone_enabled(False)
         self._set_status("Ouverture du microphone…")
         self._wake_worker = WakeWordWorker(WAKEWORD_MODEL, WAKEWORD_THRESHOLD, self)
@@ -196,18 +195,17 @@ class AssistantController(QObject):
 
     @Slot()
     def toggleMicrophone(self):
-        if self._microphone_enabled:
-            if self._wake_worker and self._wake_worker.isRunning():
-                self._wake_worker.stop()
-                self._wake_worker.wait(2500)
+        if self._wake_worker and self._wake_worker.isRunning():
+            self._wake_worker.stop()
+            self._wake_worker.wait(2500)
             self._set_microphone_enabled(False)
             self._set_listening(False)
             self._set_state("standby")
             self._set_status("Microphone désactivé.")
             self.bootLog.emit("Micro : désactivé par l'utilisateur")
-        else:
-            self.bootLog.emit("Micro : réactivation demandée")
-            self.start_voice_engine()
+            return
+        self.bootLog.emit("Micro : réactivation demandée")
+        self.start_voice_engine()
 
     @Slot()
     def _on_activation(self):
