@@ -173,7 +173,6 @@ class AssistantController(QObject):
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.play()
 
-    @Slot()
     def _on_playback_state(self, state):
         if state == QMediaPlayer.PlaybackState.StoppedState:
             if self._wake_worker and self._microphone_enabled:
