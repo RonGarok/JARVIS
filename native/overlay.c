@@ -21,10 +21,8 @@
 #define BOOT_WIDTH 1060
 #define BOOT_HEIGHT 780
 #define BOOT_MAX_LINES 20
-#define PANEL_WIDTH 440
-#define PANEL_HEIGHT 560
-#define ID_COMMAND 101
-#define ID_RUN 102
+#define PANEL_WIDTH 320
+#define PANEL_HEIGHT 390
 
 typedef struct {
     wchar_t text[160];
@@ -33,11 +31,9 @@ typedef struct {
 
 static SOCKET g_socket = INVALID_SOCKET;
 static HWND g_window = NULL, g_panel = NULL;
-static HWND g_command_edit = NULL, g_shell_output = NULL;
-static WNDPROC g_old_edit_proc = NULL;
 static HBRUSH g_panel_brush = NULL;
 static wchar_t g_metrics[256] = L"N/D;N/D;N/D;N/D;N/D;N/D";
-static wchar_t g_shell_text[1300] = L"Console PowerShell prête. Commandes exécutées sans élévation.";
+static wchar_t g_shell_text[1300] = L"En attente d’une demande vocale.";
 static wchar_t g_panel_logs[10][160];
 static int g_panel_log_count = 0;
 static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE;
@@ -222,53 +218,6 @@ static void PollBackend(void) {
             AddBootLine(line, FALSE);
         }
     }
-}
-
-static BOOL IsRiskyCommand(wchar_t *command) {
-    wchar_t lower[1300];
-    wcsncpy_s(lower, 1300, command, _TRUNCATE);
-    CharLowerBuffW(lower, (DWORD)wcslen(lower));
-    const wchar_t *tokens[] = {
-        L"remove-item", L"clear-content", L"set-content", L"move-item", L"rename-item",
-        L" del ", L"del ", L"erase ", L"format ", L"clear-disk",
-        L"shutdown", L"restart-computer", L"stop-computer", L"stop-process",
-        L"taskkill", L"reg delete", L"set-executionpolicy", L"diskpart",
-        L"stop-service", L"set-service", L"set-itemproperty", L"new-item",
-        L"rmdir", L"rd /s", L"cipher /w", L"bcdedit", L"manage-bde"
-    };
-    for (int i = 0; i < (int)(sizeof(tokens)/sizeof(tokens[0])); ++i)
-        if (wcsstr(lower, tokens[i])) return TRUE;
-    return FALSE;
-}
-
-static void SendShellCommand(void) {
-    if (!g_command_edit) return;
-    wchar_t wide[1300] = {0};
-    GetWindowTextW(g_command_edit, wide, 1299);
-    if (!wide[0]) return;
-    if (IsRiskyCommand(wide)) {
-        int answer = MessageBoxW(g_panel,
-            L"Cette commande semble modifier ou supprimer des éléments système. "
-            L"Elle sera exécutée avec les droits de ton compte Windows, sans élévation. Continuer ?",
-            L"JARVIS — confirmation PowerShell", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2);
-        if (answer != IDYES) return;
-    }
-    char utf8[4096] = {0};
-    WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8, sizeof(utf8), NULL, NULL);
-    if (!ConnectBackend()) {
-        SetWindowTextW(g_shell_output, L"Backend JARVIS indisponible.");
-        return;
-    }
-    char packet[4200];
-    snprintf(packet, sizeof(packet), "RUN|%s\n", utf8);
-    if (send(g_socket, packet, (int)strlen(packet), 0) <= 0) {
-        closesocket(g_socket);
-        g_socket = INVALID_SOCKET;
-        SetWindowTextW(g_shell_output, L"Échec de l'envoi au backend.");
-        return;
-    }
-    SetWindowTextW(g_shell_output, L"Commande envoyée à PowerShell…");
-    SetWindowTextW(g_command_edit, L"");
 }
 
 static void SendToggle(void) {
@@ -500,18 +449,20 @@ static void DrawPanel(HWND h) {
     GetClientRect(h, &rc);
     FillRect(dc, &rc, g_panel_brush ? g_panel_brush : (HBRUSH)GetStockObject(BLACK_BRUSH));
     SetBkMode(dc, TRANSPARENT);
-    HFONT title = CreateFontW(-25,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+
+    HFONT title = CreateFontW(-19,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-    HFONT normal = CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+    HFONT normal = CreateFontW(-13,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-    HFONT mono = CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+    HFONT mono = CreateFontW(-11,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,FIXED_PITCH,L"Cascadia Mono");
+
     HGDIOBJ old = SelectObject(dc, title);
     SetTextColor(dc, RGB(125,230,248));
-    TextOutW(dc, 20, 16, L"J.A.R.V.I.S.  /  SYSTEM MONITOR", 31);
+    TextOutW(dc, 14, 12, L"J.A.R.V.I.S.", 11);
     SelectObject(dc, normal);
     SetTextColor(dc, RGB(135,165,180));
-    TextOutW(dc, 20, 52, L"RESSOURCES EN TEMPS RÉEL", 25);
+    TextOutW(dc, 14, 36, L"SYSTEM MONITOR  /  EN DIRECT", 29);
 
     wchar_t values[6][64] = {{0}};
     wchar_t temp[256];
@@ -522,81 +473,57 @@ static void DrawPanel(HWND h) {
         wcsncpy_s(values[i], 64, part, _TRUNCATE);
         part = wcstok_s(NULL, L";", &context);
     }
+
     const wchar_t *labels[] = {L"CPU", L"GPU", L"RAM", L"DISQUE", L"RÉSEAU ↓", L"RÉSEAU ↑"};
-    const int ys[] = {88, 140, 192, 244, 296, 322};
+    const int ys[] = {72, 104, 136, 168, 202, 224};
     for (int i = 0; i < 6; ++i) {
         SetTextColor(dc, RGB(185,205,215));
-        TextOutW(dc, 22, ys[i], labels[i], (int)wcslen(labels[i]));
+        TextOutW(dc, 14, ys[i], labels[i], (int)wcslen(labels[i]));
         SetTextColor(dc, RGB(110,220,238));
-        TextOutW(dc, 145, ys[i], values[i], (int)wcslen(values[i]));
+        TextOutW(dc, 100, ys[i], values[i], (int)wcslen(values[i]));
         if (i < 4) {
-            RECT bar = {220, ys[i]+3, 405, ys[i]+14};
+            RECT bar = {174, ys[i]+3, 304, ys[i]+12};
             HBRUSH bg = CreateSolidBrush(RGB(35,52,64));
             FillRect(dc, &bar, bg);
             DeleteObject(bg);
             int pct = _wtoi(values[i]);
-            if (pct < 0) pct = 0; if (pct > 100) pct = 100;
-            RECT fill = bar; fill.right = fill.left + (bar.right-bar.left)*pct/100;
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            RECT fill = bar;
+            fill.right = fill.left + (bar.right-bar.left)*pct/100;
             HBRUSH fg = CreateSolidBrush(RGB(55,165,190));
             FillRect(dc, &fill, fg);
             DeleteObject(fg);
         }
     }
+
+    SelectObject(dc, normal);
     SetTextColor(dc, RGB(135,165,180));
-    TextOutW(dc, 20, 365, L"JOURNAL D'ACTIVITÉ", 18);
+    TextOutW(dc, 14, 254, L"JARVIS / DERNIÈRE ACTION", 24);
+    RECT actionRect = {14, 273, 306, 292};
+    SetTextColor(dc, RGB(110,220,238));
+    DrawTextW(dc, g_shell_text, -1, &actionRect, DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+
     SetTextColor(dc, RGB(135,165,180));
-    TextOutW(dc, 20, 455, L"POWERSHELL  /  COMMANDE", 23);
+    TextOutW(dc, 14, 302, L"ACTIVITÉ", 8);
     SelectObject(dc, mono);
     SetTextColor(dc, RGB(165,195,205));
-    int first = g_panel_log_count > 3 ? g_panel_log_count - 3 : 0;
-    for (int i = first; i < g_panel_log_count; ++i)
-        TextOutW(dc, 22, 390 + (i-first)*20, g_panel_logs[i],
-                 (int)wcslen(g_panel_logs[i]));
-    SelectObject(dc, old);
-    DeleteObject(title); DeleteObject(normal); DeleteObject(mono);
-    EndPaint(h, &ps);
-}
-
-static LRESULT CALLBACK CommandEditProc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == WM_KEYDOWN && w == VK_RETURN) {
-        SendShellCommand();
-        return 0;
+    int first = g_panel_log_count > 4 ? g_panel_log_count - 4 : 0;
+    for (int i = first; i < g_panel_log_count; ++i) {
+        RECT line = {14, 322 + (i-first)*15, 306, 337 + (i-first)*15};
+        DrawTextW(dc, g_panel_logs[i], -1, &line,
+                  DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
-    return CallWindowProcW(g_old_edit_proc, h, m, w, l);
+
+    SelectObject(dc, old);
+    DeleteObject(title);
+    DeleteObject(normal);
+    DeleteObject(mono);
+    EndPaint(h, &ps);
 }
 
 static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
-    case WM_CREATE:
-        g_command_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-            WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, 18, 480, 300, 30,
-            h, (HMENU)(INT_PTR)ID_COMMAND, GetModuleHandleW(NULL), NULL);
-        g_old_edit_proc = (WNDPROC)SetWindowLongPtrW(g_command_edit, GWLP_WNDPROC,
-            (LONG_PTR)CommandEditProc);
-        CreateWindowExW(0, L"BUTTON", L"EXEC", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
-            326, 480, 88, 30, h, (HMENU)(INT_PTR)ID_RUN, GetModuleHandleW(NULL), NULL);
-        g_shell_output = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_shell_text,
-            WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|ES_NOHIDESEL,
-            18, 518, 396, 38, h, NULL, GetModuleHandleW(NULL), NULL);
-        return 0;
-    case WM_COMMAND:
-        if (LOWORD(w) == ID_RUN) {
-            SendShellCommand();
-            return 0;
-        }
-        break;
-    case WM_CTLCOLORSTATIC: {
-        HDC dc = (HDC)w;
-        SetTextColor(dc, RGB(190,210,220));
-        SetBkMode(dc, TRANSPARENT);
-        return (LRESULT)g_panel_brush;
-    }
-    case WM_CTLCOLOREDIT: {
-        HDC dc = (HDC)w;
-        SetTextColor(dc, RGB(225,240,245));
-        SetBkColor(dc, RGB(18,30,40));
-        return (LRESULT)g_panel_brush;
-    }
     case WM_PAINT:
         DrawPanel(h);
         return 0;
