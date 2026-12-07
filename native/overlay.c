@@ -125,8 +125,8 @@ static void PollBackend(void) {
         return;
     }
 
-    char b[512] = {0};
-    int n = recv(g_socket, b, 511, 0);
+    char b[8192] = {0};
+    int n = recv(g_socket, b, 8191, 0);
     if (n <= 0) {
         closesocket(g_socket);
         g_socket = INVALID_SOCKET;
