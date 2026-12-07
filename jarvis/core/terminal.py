@@ -144,7 +144,6 @@ def describe_assistant_action(action: str, arguments: dict | None = None) -> str
     label = ACTION_LABELS.get(action, "Action Windows")
     if action == "open_app":
         return f"{label} : {arguments.get('app', 'application')}"
-        return f"{label} : {str(arguments.get('url', ''))[:70]}"
     if action == "list_files":
         return f"{label} : {str(arguments.get('path') or 'Dossier personnel')[:70]}"
     return label
