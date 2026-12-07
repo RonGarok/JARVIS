@@ -4,6 +4,7 @@ import subprocess
 import time
 
 import psutil
+from PySide6.QtCore import QThread, Signal
 
 
 class SystemMetrics:
@@ -85,3 +86,30 @@ class SystemMetrics:
         if value >= 1024:
             return f"{value / 1024:.0f} Ko/s"
         return f"{value:.0f} o/s"
+
+
+class SystemMetricsWorker(QThread):
+    updated = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._running = True
+        self._collector = SystemMetrics()
+
+    def stop(self):
+        self._running = False
+        self.requestInterruption()
+
+    def run(self):
+        while self._running and not self.isInterruptionRequested():
+            try:
+                values = self._collector.snapshot()
+                encoded = ";".join(values[key] for key in ("cpu", "gpu", "ram", "disk", "down", "up"))
+                self.updated.emit(encoded)
+            except Exception as exc:
+                self.failed.emit(str(exc))
+            for _ in range(15):
+                if not self._running or self.isInterruptionRequested():
+                    break
+                time.sleep(0.1)
