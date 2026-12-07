@@ -16,7 +16,7 @@ class UiBridge(QObject):
         self.thread = None
         self.stop_event = threading.Event()
         self._lock = threading.Lock()
-        self._boot_message = ""
+        self._boot_messages = []
         self.toggle_requested.connect(controller.toggleMicrophone)
         controller.bootLog.connect(self._set_boot_message)
 
@@ -24,7 +24,8 @@ class UiBridge(QObject):
         # One-line UTF-8 payload; never allow protocol delimiters/newlines.
         safe = " ".join(str(message).replace("|", " ").split())
         with self._lock:
-            self._boot_message = safe[:240]
+            if len(self._boot_messages) < 20:
+                self._boot_messages.append(safe[:240])
 
     def start(self):
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -59,7 +60,7 @@ class UiBridge(QObject):
                                 state = self.controller.state
                                 mic = "1" if self.controller.microphoneEnabled else "0"
                                 with self._lock:
-                                    message, self._boot_message = self._boot_message, ""
+                                    message = self._boot_messages.pop(0) if self._boot_messages else ""
                                 conn.sendall(f"{state}|{mic}|{message}\n".encode("utf-8"))
                             elif cmd == "TOGGLE":
                                 self.toggle_requested.emit()
