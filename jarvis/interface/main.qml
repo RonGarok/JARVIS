@@ -200,17 +200,39 @@ ApplicationWindow {
 
         Row {
             width: parent.width
+            spacing: 12
             Text {
-                text: "WAKE WORD LOCAL  /  " + (controller.listening ? "CAPTURE" : "ACTIF")
-                color: controller.listening ? root.cyan : root.muted
+                text: "WAKE WORD LOCAL  /  " + (controller.listening ? "CAPTURE" : (controller.microphoneEnabled ? "ACTIF" : "COUPÉ"))
+                color: controller.microphoneEnabled ? root.cyan : "#ff8792"
                 font.pixelSize: 9
                 font.letterSpacing: 1
+                anchors.verticalCenter: parent.verticalCenter
             }
             Item { width: 1; height: 1 }
+            Button {
+                text: controller.microphoneEnabled ? "COUPER MICRO" : "ACTIVER MICRO"
+                onClicked: controller.toggleMicrophone()
+                padding: 8
+                contentItem: Text {
+                    text: parent.text
+                    color: root.cyan
+                    font.pixelSize: 9
+                    font.letterSpacing: 1
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    color: "#0b2433"
+                    border.color: "#287c9e"
+                    border.width: 1
+                    radius: 3
+                }
+            }
             Text {
-                text: "AUDIO LOCAL · TRANSCRIPTION CLOUD APRÈS ACTIVATION"
+                text: "AUDIO LOCAL · CLOUD APRÈS ACTIVATION"
                 color: root.muted
                 font.pixelSize: 9
+                anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
