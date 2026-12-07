@@ -122,11 +122,10 @@ class ChatWorker(QThread):
             tool_calls = message.get("tool_calls") or []
             if tool_calls:
                 tool_calls = tool_calls[:3]
-                messages.append({
-                    "role": "assistant",
-                    "content": message.get("content") or "",
-                    "tool_calls": tool_calls,
-                })
+                assistant_message = dict(message)
+                assistant_message["role"] = "assistant"
+                assistant_message["tool_calls"] = tool_calls
+                messages.append(assistant_message)
                 for call in tool_calls:
                     function = call.get("function") or {}
                     name = function.get("name", "")
