@@ -40,15 +40,13 @@ TOOLS = [{
                     "type": "string",
                     "enum": [
                         "system_info", "network_info", "process_list", "disk_info",
-                        "battery_info", "top_memory_processes", "open_app", "open_url",
-                        "list_files"
+                        "battery_info", "top_memory_processes", "open_app", "list_files"
                     ]
                 },
                 "app": {
                     "type": "string",
                     "enum": ["calculator", "notepad", "explorer", "task_manager", "settings"]
                 },
-                "url": {"type": "string"},
                 "path": {"type": "string"}
             },
             "required": ["action"],
