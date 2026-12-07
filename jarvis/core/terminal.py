@@ -104,7 +104,8 @@ def execute_assistant_action(action: str, arguments: dict | None = None) -> str:
     if action == "list_files":
         requested = str(arguments.get("path", "")).strip()
         home = Path.home().resolve()
-        target = (Path(requested).expanduser() if requested else home).resolve()
+        raw_path = Path(requested).expanduser() if requested else home
+        target = (raw_path if raw_path.is_absolute() else home / raw_path).resolve()
         try:
             target.relative_to(home)
         except ValueError:
@@ -134,3 +135,28 @@ class PowerShellWorker(QThread):
             "L'exécution de commandes arbitraires depuis l'interface est désactivée. "
             "JARVIS doit sélectionner une action autorisée."
         )
+
+
+ACTION_LABELS = {
+    "system_info": "Lecture des informations Windows",
+    "network_info": "Lecture de la configuration réseau",
+    "process_list": "Liste des processus Windows",
+    "disk_info": "Lecture des volumes et disques",
+    "battery_info": "Lecture de l'état de la batterie",
+    "top_memory_processes": "Recherche des applications les plus gourmandes en RAM",
+    "open_app": "Ouverture d'une application",
+    "open_url": "Ouverture d'une adresse web",
+    "list_files": "Lecture du contenu d'un dossier utilisateur",
+}
+
+
+def describe_assistant_action(action: str, arguments: dict | None = None) -> str:
+    arguments = arguments or {}
+    label = ACTION_LABELS.get(action, "Action Windows")
+    if action == "open_app":
+        return f"{label} : {arguments.get('app', 'application')}"
+    if action == "open_url":
+        return f"{label} : {str(arguments.get('url', ''))[:70]}"
+    if action == "list_files":
+        return f"{label} : {str(arguments.get('path') or 'Dossier personnel')[:70]}"
+    return label
