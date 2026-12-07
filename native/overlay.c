@@ -34,6 +34,7 @@ typedef struct {
 static SOCKET g_socket = INVALID_SOCKET;
 static HWND g_window = NULL, g_panel = NULL;
 static HWND g_command_edit = NULL, g_shell_output = NULL;
+static WNDPROC g_old_edit_proc = NULL;
 static HBRUSH g_panel_brush = NULL;
 static wchar_t g_metrics[256] = L"N/D;N/D;N/D;N/D;N/D;N/D";
 static wchar_t g_shell_text[1300] = L"Console PowerShell prête. Commandes exécutées sans élévation.";
@@ -540,6 +541,8 @@ static void DrawPanel(HWND h) {
     }
     SetTextColor(dc, RGB(135,165,180));
     TextOutW(dc, 20, 365, L"JOURNAL D'ACTIVITÉ", 18);
+    SetTextColor(dc, RGB(135,165,180));
+    TextOutW(dc, 20, 482, L"POWERSHELL  /  COMMANDE", 23);
     SelectObject(dc, mono);
     SetTextColor(dc, RGB(165,195,205));
     int first = g_panel_log_count > 5 ? g_panel_log_count - 5 : 0;
@@ -551,17 +554,27 @@ static void DrawPanel(HWND h) {
     EndPaint(h, &ps);
 }
 
+static LRESULT CALLBACK CommandEditProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_KEYDOWN && w == VK_RETURN) {
+        SendShellCommand();
+        return 0;
+    }
+    return CallWindowProcW(g_old_edit_proc, h, m, w, l);
+}
+
 static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE:
         g_command_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
             WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, 18, 510, 300, 30,
             h, (HMENU)(INT_PTR)ID_COMMAND, GetModuleHandleW(NULL), NULL);
+        g_old_edit_proc = (WNDPROC)SetWindowLongPtrW(g_command_edit, GWLP_WNDPROC,
+            (LONG_PTR)CommandEditProc);
         CreateWindowExW(0, L"BUTTON", L"EXEC", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
             326, 510, 88, 30, h, (HMENU)(INT_PTR)ID_RUN, GetModuleHandleW(NULL), NULL);
-        g_shell_output = CreateWindowExW(0, L"STATIC", g_shell_text,
-            WS_CHILD|WS_VISIBLE|SS_LEFT, 20, 548, 395, 52,
-            h, NULL, GetModuleHandleW(NULL), NULL);
+        g_shell_output = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_shell_text,
+            WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|ES_NOHIDESEL,
+            18, 548, 396, 54, h, NULL, GetModuleHandleW(NULL), NULL);
         return 0;
     case WM_COMMAND:
         if (LOWORD(w) == ID_RUN) {
