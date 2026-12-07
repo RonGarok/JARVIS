@@ -32,5 +32,6 @@ JARVIS starts with its holographic window and attempts to initialize the local w
 - Speech transcription requires an OpenAI API key and an Internet connection.
 - French speech output uses Edge TTS and also requires an Internet connection. The response text is sent to the speech provider for synthesis.
 - If the wake-word model cannot initialize, the UI displays the error instead of silently pretending to listen.
+- Use the **COUPER MICRO / ACTIVER MICRO** control to stop or restart microphone access from inside the application.
 - Press Escape to close the application.
 - v0.2 is an audio prototype. Full conversational reasoning and computer-control modules are planned for later versions.
