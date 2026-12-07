@@ -8,15 +8,20 @@
 - **Démarrage immersif** : assombrissement temporaire du bureau, journal lisible, événements réels du backend, puis réduction vers l'orb flottant.
 - **Audio** : détection locale « Hey JARVIS », transcription Fish Audio via OpenRouter et synthèse française Edge TTS.
 - **IA conversationnelle** : réponses via le modèle OpenRouter configuré dans `.env`, avec historique récent.
-- **Pont local** : socket TCP limitée à `127.0.0.1:47831`, réservée à l'état, au microphone et aux événements de démarrage.
+- **Panneau latéral natif** : suivi CPU, GPU (si exposé par le pilote), RAM, disque et débit réseau ; console PowerShell intégrée.
+- **Pont local** : socket TCP limitée à `127.0.0.1:47831`, réservée à l'état, au microphone, aux métriques, au journal et aux commandes de la console.
 
 ## Message vocal de bienvenue
 
 Au lancement, JARVIS demande au modèle OpenRouter de générer un court message de bienvenue en français. Le texte est affiché dans le journal de démarrage puis prononcé avec Edge TTS. Si OpenRouter est indisponible, un message local de secours est utilisé. Le détecteur vocal est mis en pause pendant la lecture pour éviter que JARVIS ne se réécoute lui-même.
 
-## Terminal local intégré
+## Console PowerShell intégrée
 
-JARVIS dispose d'un petit exécuteur de commandes Windows. Il peut, par exemple :
+Le panneau natif à droite affiche les ressources du PC et propose une console PowerShell. Les commandes sont lancées dans le contexte du compte Windows courant, sans élévation automatique. Les commandes détectées comme potentiellement destructrices déclenchent une confirmation visuelle ; cette confirmation est une précaution ergonomique, pas une sandbox de sécurité. N'exécute que des commandes dont tu comprends l'effet.
+
+La console accepte les commandes PowerShell habituelles, avec une durée maximale de 25 secondes et une sortie plafonnée à 5 000 caractères. Chaque commande est lancée dans un nouveau processus PowerShell : les variables et le dossier courant ne sont donc pas conservés entre deux commandes. Elle peut aussi lancer des programmes installés et des outils en ligne de commande.
+
+Les commandes vocales de diagnostic restent volontairement en lecture seule. Elles peuvent, par exemple :
 
 - afficher la configuration réseau (`ipconfig`) ;
 - lister les processus (`tasklist`) ;
@@ -32,7 +37,7 @@ Exemples de demandes :
 - « Hey JARVIS, terminal, affiche les disques. »
 - « Hey JARVIS, ouvre la calculatrice. »
 
-**Limite de sécurité actuelle :** ce n'est pas encore un PowerShell libre. Les commandes exécutables sont une liste fixe de diagnostics en lecture seule. Le texte reconnu n'est jamais injecté dans un shell. Les opérations de modification, suppression ou administration ne sont pas activées.
+**Important :** la console graphique est un vrai PowerShell local. Elle n'est pas exécutée en administrateur et ne contourne pas les autorisations Windows. La détection des commandes destructrices repose sur des motifs simples et ne remplace pas le jugement de l'utilisateur.
 
 ## Compilation de l'interface C
 
@@ -77,9 +82,10 @@ JARVIS peut répondre aux questions générales prises en charge par le modèle,
 
 ## Confidentialité
 
-- Le mot d'activation est détecté localement.
+- Le mot d'activation est détecté localement ; le microphone peut être choisi avec `JARVIS_MIC_DEVICE` dans `.env` (index ou nom partiel).
+- Les mesures CPU/RAM/disque/réseau proviennent de psutil ; le GPU dépend des compteurs Windows ou de `nvidia-smi`. Si le pilote ne fournit pas de compteur exploitable, JARVIS affiche `N/D` plutôt qu'une valeur inventée.
 - L'audio est envoyé à Fish Audio via OpenRouter après activation.
 - Le texte transcrit et l'historique récent sont envoyés au modèle conversationnel via OpenRouter.
 - Le texte de bienvenue et les réponses sont transmis à Edge TTS pour la synthèse vocale.
-- Le pont local écoute uniquement sur `127.0.0.1`.
-- Les commandes terminal actuellement disponibles sont fixes et en lecture seule.
+- Le pont local écoute uniquement sur `127.0.0.1` et exige un jeton aléatoire propre à chaque lancement avant d'accepter les commandes de la console.
+- Les commandes vocales de diagnostic sont fixes et en lecture seule ; la console PowerShell intégrée est une interface locale distincte.

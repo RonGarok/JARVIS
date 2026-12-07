@@ -1,11 +1,15 @@
 """Python voice backend with a native Win32 C overlay."""
 import os
+import secrets
 import subprocess
 import sys
 from pathlib import Path
+
 from PySide6.QtCore import QCoreApplication, QTimer
+
 from jarvis.core.controller import AssistantController
 from jarvis.ui_bridge import UiBridge
+
 
 def main():
     if os.name != "nt":
@@ -14,7 +18,8 @@ def main():
     app.setApplicationName("J.A.R.V.I.S.")
     app.setOrganizationName("RonGarok")
     controller = AssistantController()
-    bridge = UiBridge(controller)
+    bridge_token = secrets.token_hex(32)
+    bridge = UiBridge(controller, bridge_token)
     bridge.start()
     root = Path(__file__).resolve().parents[1]
     overlay = root / "native" / "build" / "JARVISOverlay.exe"
@@ -23,7 +28,9 @@ def main():
         controller.stop()
         print("Overlay C introuvable. Compilez-le avec native/build.ps1.")
         return 2
-    process = subprocess.Popen([str(overlay)], cwd=str(root))
+    child_env = os.environ.copy()
+    child_env["JARVIS_BRIDGE_TOKEN"] = bridge_token
+    process = subprocess.Popen([str(overlay)], cwd=str(root), env=child_env)
     monitor = QTimer()
     monitor.setInterval(500)
     monitor.timeout.connect(lambda: app.quit() if process.poll() is not None else None)
@@ -32,6 +39,7 @@ def main():
     app.aboutToQuit.connect(controller.stop)
     app.aboutToQuit.connect(process.terminate)
     return app.exec()
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

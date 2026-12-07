@@ -21,6 +21,10 @@
 #define BOOT_WIDTH 1060
 #define BOOT_HEIGHT 780
 #define BOOT_MAX_LINES 20
+#define PANEL_WIDTH 440
+#define PANEL_HEIGHT 560
+#define ID_COMMAND 101
+#define ID_RUN 102
 
 typedef struct {
     wchar_t text[160];
@@ -28,7 +32,14 @@ typedef struct {
 } BootLine;
 
 static SOCKET g_socket = INVALID_SOCKET;
-static HWND g_window = NULL;
+static HWND g_window = NULL, g_panel = NULL;
+static HWND g_command_edit = NULL, g_shell_output = NULL;
+static WNDPROC g_old_edit_proc = NULL;
+static HBRUSH g_panel_brush = NULL;
+static wchar_t g_metrics[256] = L"N/D;N/D;N/D;N/D;N/D;N/D";
+static wchar_t g_shell_text[1300] = L"Console PowerShell prête. Commandes exécutées sans élévation.";
+static wchar_t g_panel_logs[10][160];
+static int g_panel_log_count = 0;
 static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE;
 static BOOL g_mic_enabled = FALSE, g_bridge_seen = FALSE, g_boot_message_seen = FALSE;
 static POINT g_drag_offset = {0,0}, g_drag_start = {0,0};
@@ -49,7 +60,20 @@ static void PlaySoftTone(BOOL ready) {
     if (thread) CloseHandle(thread);
 }
 
+static void AddPanelLog(const wchar_t *text) {
+    if (g_panel_log_count < 10) {
+        wcsncpy_s(g_panel_logs[g_panel_log_count], 160, text, _TRUNCATE);
+        ++g_panel_log_count;
+    } else {
+        for (int i = 1; i < 10; ++i)
+            wcsncpy_s(g_panel_logs[i-1], 160, g_panel_logs[i], _TRUNCATE);
+        wcsncpy_s(g_panel_logs[9], 160, text, _TRUNCATE);
+    }
+    if (g_panel) InvalidateRect(g_panel, NULL, FALSE);
+}
+
 static void AddBootLine(const wchar_t *text, BOOL warning) {
+    AddPanelLog(text);
     if (!g_boot || g_boot_lines >= BOOT_MAX_LINES) return;
     wcsncpy_s(g_log[g_boot_lines].text, 160, text, _TRUNCATE);
     g_log[g_boot_lines].warning = warning;
@@ -86,11 +110,35 @@ static BOOL ConnectBackend(void) {
 
     nb = 0;
     ioctlsocket(s, FIONBIO, &nb);
-    DWORD timeout = 120;
+    DWORD timeout = 1000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
+
+    wchar_t token_w[160] = {0};
+    DWORD token_len = GetEnvironmentVariableW(L"JARVIS_BRIDGE_TOKEN", token_w, 160);
+    if (token_len == 0 || token_len >= 160) {
+        closesocket(s);
+        return FALSE;
+    }
+    char token[512] = {0};
+    if (!WideCharToMultiByte(CP_UTF8, 0, token_w, -1, token, sizeof(token), NULL, NULL)) {
+        closesocket(s);
+        return FALSE;
+    }
+    char auth[600];
+    snprintf(auth, sizeof(auth), "AUTH|%s\n", token);
+    if (send(s, auth, (int)strlen(auth), 0) <= 0) {
+        closesocket(s);
+        return FALSE;
+    }
+    char auth_reply[32] = {0};
+    int auth_bytes = recv(s, auth_reply, sizeof(auth_reply)-1, 0);
+    if (auth_bytes <= 0 || strncmp(auth_reply, "AUTH_OK", 7) != 0) {
+        closesocket(s);
+        return FALSE;
+    }
     g_socket = s;
-    AddBootLine(L"> connect(127.0.0.1:47831)  [OK]", FALSE);
+    AddBootLine(L"> Backend Python connecté", FALSE);
     return TRUE;
 }
 
@@ -102,8 +150,8 @@ static void PollBackend(void) {
         return;
     }
 
-    char b[512] = {0};
-    int n = recv(g_socket, b, 511, 0);
+    char b[8192] = {0};
+    int n = recv(g_socket, b, 8191, 0);
     if (n <= 0) {
         closesocket(g_socket);
         g_socket = INVALID_SOCKET;
@@ -112,7 +160,7 @@ static void PollBackend(void) {
     b[n] = 0;
 
     char *sep = strchr(b, '|');
-    char *boot_message = NULL;
+    char *boot_message = NULL, *metrics_field = NULL, *shell_field = NULL;
     if (sep) {
         *sep = 0;
         g_mic_enabled = (sep[1] == '1');
@@ -120,18 +168,36 @@ static void PollBackend(void) {
         if (second) {
             *second = 0;
             boot_message = second + 1;
+            char *third = strchr(boot_message, '|');
+            if (third) {
+                *third = 0;
+                metrics_field = third + 1;
+                char *fourth = strchr(metrics_field, '|');
+                if (fourth) {
+                    *fourth = 0;
+                    shell_field = fourth + 1;
+                }
+            }
         }
     }
-    if (boot_message && *boot_message && g_boot) {
-        wchar_t converted[150] = {0};
-        wchar_t line[160] = {0};
+    if (boot_message && *boot_message) {
+        wchar_t converted[160] = {0}, line[160] = {0};
         char *endline = strpbrk(boot_message, "\r\n");
         if (endline) *endline = 0;
-        MultiByteToWideChar(CP_UTF8, 0, boot_message, -1, converted, 145);
+        MultiByteToWideChar(CP_UTF8, 0, boot_message, -1, converted, 155);
         swprintf_s(line, 160, L"> %s", converted);
         if (strstr(boot_message, "Bienvenue :") || strstr(boot_message, "OpenRouter ERREUR"))
             g_boot_message_seen = TRUE;
-        AddBootLine(line, FALSE);
+        if (g_boot) AddBootLine(line, FALSE);
+        else AddPanelLog(line);
+    }
+    if (metrics_field) {
+        MultiByteToWideChar(CP_UTF8, 0, metrics_field, -1, g_metrics, 255);
+        if (g_panel) InvalidateRect(g_panel, NULL, FALSE);
+    }
+    if (shell_field && *shell_field) {
+        MultiByteToWideChar(CP_UTF8, 0, shell_field, -1, g_shell_text, 1299);
+        if (g_shell_output) SetWindowTextW(g_shell_output, g_shell_text);
     }
 
     if (!strcmp(b, "listening")) g_state_color = RGB(72,220,245);
@@ -148,14 +214,61 @@ static void PollBackend(void) {
         if (!g_bridge_seen) {
             g_bridge_seen = TRUE;
             wchar_t line[160];
-            swprintf_s(line, 160, L"> GET /status -> %S  [OK]", snapshot);
+            swprintf_s(line, 160, L"> Communication avec le moteur vocal établie");
             AddBootLine(line, FALSE);
         } else if (g_boot && g_boot_lines < BOOT_MAX_LINES) {
             wchar_t line[160];
-            swprintf_s(line, 160, L"> status changed -> %S", snapshot);
+            swprintf_s(line, 160, L"> État de JARVIS actualisé");
             AddBootLine(line, FALSE);
         }
     }
+}
+
+static BOOL IsRiskyCommand(wchar_t *command) {
+    wchar_t lower[1300];
+    wcsncpy_s(lower, 1300, command, _TRUNCATE);
+    CharLowerBuffW(lower, (DWORD)wcslen(lower));
+    const wchar_t *tokens[] = {
+        L"remove-item", L"clear-content", L"set-content", L"move-item", L"rename-item",
+        L" del ", L"del ", L"erase ", L"format ", L"clear-disk",
+        L"shutdown", L"restart-computer", L"stop-computer", L"stop-process",
+        L"taskkill", L"reg delete", L"set-executionpolicy", L"diskpart",
+        L"stop-service", L"set-service", L"set-itemproperty", L"new-item",
+        L"rmdir", L"rd /s", L"cipher /w", L"bcdedit", L"manage-bde"
+    };
+    for (int i = 0; i < (int)(sizeof(tokens)/sizeof(tokens[0])); ++i)
+        if (wcsstr(lower, tokens[i])) return TRUE;
+    return FALSE;
+}
+
+static void SendShellCommand(void) {
+    if (!g_command_edit) return;
+    wchar_t wide[1300] = {0};
+    GetWindowTextW(g_command_edit, wide, 1299);
+    if (!wide[0]) return;
+    if (IsRiskyCommand(wide)) {
+        int answer = MessageBoxW(g_panel,
+            L"Cette commande semble modifier ou supprimer des éléments système. "
+            L"Elle sera exécutée avec les droits de ton compte Windows, sans élévation. Continuer ?",
+            L"JARVIS — confirmation PowerShell", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2);
+        if (answer != IDYES) return;
+    }
+    char utf8[4096] = {0};
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8, sizeof(utf8), NULL, NULL);
+    if (!ConnectBackend()) {
+        SetWindowTextW(g_shell_output, L"Backend JARVIS indisponible.");
+        return;
+    }
+    char packet[4200];
+    snprintf(packet, sizeof(packet), "RUN|%s\n", utf8);
+    if (send(g_socket, packet, (int)strlen(packet), 0) <= 0) {
+        closesocket(g_socket);
+        g_socket = INVALID_SOCKET;
+        SetWindowTextW(g_shell_output, L"Échec de l'envoi au backend.");
+        return;
+    }
+    SetWindowTextW(g_shell_output, L"Commande envoyée à PowerShell…");
+    SetWindowTextW(g_command_edit, L"");
 }
 
 static void SendToggle(void) {
@@ -374,8 +487,129 @@ static void FinishBoot(HWND h) {
     g_boot = FALSE;
     int x = GetSystemMetrics(SM_CXSCREEN) - ORB_SIZE - 36;
     int y = GetSystemMetrics(SM_CYSCREEN) - ORB_SIZE - 92;
+    if (GetSystemMetrics(SM_CYSCREEN) < PANEL_HEIGHT + ORB_SIZE + 50) x = 36;
     SetWindowPos(h, HWND_TOPMOST, x, y, ORB_SIZE, ORB_SIZE, SWP_NOACTIVATE);
+    if (g_panel) ShowWindow(g_panel, SW_SHOWNOACTIVATE);
     InvalidateRect(h, NULL, FALSE);
+}
+
+static void DrawPanel(HWND h) {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(h, &ps);
+    RECT rc;
+    GetClientRect(h, &rc);
+    FillRect(dc, &rc, g_panel_brush ? g_panel_brush : (HBRUSH)GetStockObject(BLACK_BRUSH));
+    SetBkMode(dc, TRANSPARENT);
+    HFONT title = CreateFontW(-25,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    HFONT normal = CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    HFONT mono = CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,FIXED_PITCH,L"Cascadia Mono");
+    HGDIOBJ old = SelectObject(dc, title);
+    SetTextColor(dc, RGB(125,230,248));
+    TextOutW(dc, 20, 16, L"J.A.R.V.I.S.  /  SYSTEM MONITOR", 31);
+    SelectObject(dc, normal);
+    SetTextColor(dc, RGB(135,165,180));
+    TextOutW(dc, 20, 52, L"RESSOURCES EN TEMPS RÉEL", 25);
+
+    wchar_t values[6][64] = {{0}};
+    wchar_t temp[256];
+    wcsncpy_s(temp, 256, g_metrics, _TRUNCATE);
+    wchar_t *context = NULL;
+    wchar_t *part = wcstok_s(temp, L";", &context);
+    for (int i = 0; i < 6 && part; ++i) {
+        wcsncpy_s(values[i], 64, part, _TRUNCATE);
+        part = wcstok_s(NULL, L";", &context);
+    }
+    const wchar_t *labels[] = {L"CPU", L"GPU", L"RAM", L"DISQUE", L"RÉSEAU ↓", L"RÉSEAU ↑"};
+    const int ys[] = {88, 140, 192, 244, 296, 322};
+    for (int i = 0; i < 6; ++i) {
+        SetTextColor(dc, RGB(185,205,215));
+        TextOutW(dc, 22, ys[i], labels[i], (int)wcslen(labels[i]));
+        SetTextColor(dc, RGB(110,220,238));
+        TextOutW(dc, 145, ys[i], values[i], (int)wcslen(values[i]));
+        if (i < 4) {
+            RECT bar = {220, ys[i]+3, 405, ys[i]+14};
+            HBRUSH bg = CreateSolidBrush(RGB(35,52,64));
+            FillRect(dc, &bar, bg);
+            DeleteObject(bg);
+            int pct = _wtoi(values[i]);
+            if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+            RECT fill = bar; fill.right = fill.left + (bar.right-bar.left)*pct/100;
+            HBRUSH fg = CreateSolidBrush(RGB(55,165,190));
+            FillRect(dc, &fill, fg);
+            DeleteObject(fg);
+        }
+    }
+    SetTextColor(dc, RGB(135,165,180));
+    TextOutW(dc, 20, 365, L"JOURNAL D'ACTIVITÉ", 18);
+    SetTextColor(dc, RGB(135,165,180));
+    TextOutW(dc, 20, 455, L"POWERSHELL  /  COMMANDE", 23);
+    SelectObject(dc, mono);
+    SetTextColor(dc, RGB(165,195,205));
+    int first = g_panel_log_count > 3 ? g_panel_log_count - 3 : 0;
+    for (int i = first; i < g_panel_log_count; ++i)
+        TextOutW(dc, 22, 390 + (i-first)*20, g_panel_logs[i],
+                 (int)wcslen(g_panel_logs[i]));
+    SelectObject(dc, old);
+    DeleteObject(title); DeleteObject(normal); DeleteObject(mono);
+    EndPaint(h, &ps);
+}
+
+static LRESULT CALLBACK CommandEditProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_KEYDOWN && w == VK_RETURN) {
+        SendShellCommand();
+        return 0;
+    }
+    return CallWindowProcW(g_old_edit_proc, h, m, w, l);
+}
+
+static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_CREATE:
+        g_command_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, 18, 480, 300, 30,
+            h, (HMENU)(INT_PTR)ID_COMMAND, GetModuleHandleW(NULL), NULL);
+        g_old_edit_proc = (WNDPROC)SetWindowLongPtrW(g_command_edit, GWLP_WNDPROC,
+            (LONG_PTR)CommandEditProc);
+        CreateWindowExW(0, L"BUTTON", L"EXEC", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
+            326, 480, 88, 30, h, (HMENU)(INT_PTR)ID_RUN, GetModuleHandleW(NULL), NULL);
+        g_shell_output = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_shell_text,
+            WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|ES_NOHIDESEL,
+            18, 518, 396, 38, h, NULL, GetModuleHandleW(NULL), NULL);
+        return 0;
+    case WM_COMMAND:
+        if (LOWORD(w) == ID_RUN) {
+            SendShellCommand();
+            return 0;
+        }
+        break;
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = (HDC)w;
+        SetTextColor(dc, RGB(190,210,220));
+        SetBkMode(dc, TRANSPARENT);
+        return (LRESULT)g_panel_brush;
+    }
+    case WM_CTLCOLOREDIT: {
+        HDC dc = (HDC)w;
+        SetTextColor(dc, RGB(225,240,245));
+        SetBkColor(dc, RGB(18,30,40));
+        return (LRESULT)g_panel_brush;
+    }
+    case WM_PAINT:
+        DrawPanel(h);
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_CLOSE:
+        ShowWindow(h, SW_HIDE);
+        return 0;
+    case WM_DESTROY:
+        if (g_panel_brush) DeleteObject(g_panel_brush);
+        return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
 }
 
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -389,12 +623,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == ANIM_TIMER) {
             if (!g_boot) InvalidateRect(h, NULL, FALSE);
             else if (GetTickCount() - g_started >= 9000 && !g_bridge_seen) {
-                AddBootLine(L"> TCP bridge unavailable  [WARN]", TRUE);
+                AddBootLine(L"> Connexion au backend impossible  [WARN]", TRUE);
                 FinishBoot(h);
             } else if (g_bridge_seen && g_boot_message_seen && GetTickCount() - g_started >= 4200) {
                 FinishBoot(h);
             } else if (g_bridge_seen && GetTickCount() - g_started >= 25000 && !g_boot_message_seen) {
-                AddBootLine(L"> startup greeting timeout  [WARN]", TRUE);
+                AddBootLine(L"> Message de bienvenue non reçu  [WARN]", TRUE);
                 FinishBoot(h);
             }
         } else if (w == POLL_TIMER) {
@@ -442,13 +676,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     (void)prev; (void)cmd; (void)show;
     /* Prevent Windows from bitmap-scaling the layered overlay on high-DPI displays. */
     if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
-        AddBootLine(L"> SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)  [OK]", FALSE);
+        AddBootLine(L"> Affichage haute résolution configuré", FALSE);
     else
-        AddBootLine(L"> DPI awareness already set or unavailable  [INFO]", FALSE);
+        AddBootLine(L"> Configuration d’affichage Windows détectée", FALSE);
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2,2), &wd)) return 1;
     g_started = GetTickCount();
-    AddBootLine(L"> WSAStartup(MAKEWORD(2,2))  [OK]", FALSE);
+    AddBootLine(L"> Réseau local initialisé", FALSE);
 
     WNDCLASSEXW wc = {0};
     wc.cbSize = sizeof(wc);
@@ -458,6 +692,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wc.hCursor = LoadCursor(NULL, IDC_HAND);
     if (!RegisterClassExW(&wc)) return 2;
 
+    WNDCLASSEXW pwc = {0};
+    pwc.cbSize = sizeof(pwc);
+    pwc.hInstance = inst;
+    pwc.lpfnWndProc = PanelProc;
+    pwc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    pwc.lpszClassName = L"JARVIS_SYSTEM_PANEL";
+    pwc.hbrBackground = (HBRUSH)(COLOR_WINDOW+1);
+    if (!RegisterClassExW(&pwc)) return 4;
+    g_panel_brush = CreateSolidBrush(RGB(12,22,31));
+    int panelX = GetSystemMetrics(SM_CXSCREEN) - PANEL_WIDTH - 24;
+    g_panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        pwc.lpszClassName, L"JARVIS System Monitor", WS_POPUP,
+        panelX, 24, PANEL_WIDTH, PANEL_HEIGHT,
+        NULL, NULL, inst, NULL);
+    if (!g_panel) return 5;
+    HRGN panelRegion = CreateRoundRectRgn(0, 0, PANEL_WIDTH+1, PANEL_HEIGHT+1, 18, 18);
+    SetWindowRgn(g_panel, panelRegion, TRUE);
+
     HWND win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         wc.lpszClassName, L"J.A.R.V.I.S.", WS_POPUP,
         0, 0,
@@ -465,12 +717,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         NULL, NULL, inst, NULL);
     if (!win) return 3;
     g_window = win;
-    AddBootLine(L"> CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST)  [OK]", FALSE);
+    AddBootLine(L"> Interface native initialisée", FALSE);
 
     ShowWindow(win, SW_SHOWNOACTIVATE);
     SetTimer(win, ANIM_TIMER, ANIM_MS, NULL);
     SetTimer(win, POLL_TIMER, POLL_MS, NULL);
-    AddBootLine(L"> SetTimer(ANIM_TIMER, 16 ms)  [OK]", FALSE);
+    AddBootLine(L"> Animation de l’interface lancée", FALSE);
     InvalidateRect(win, NULL, FALSE);
 
     MSG msg;
