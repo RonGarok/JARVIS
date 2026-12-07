@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
+import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
@@ -14,6 +15,13 @@ ApplicationWindow {
 
     property color cyan: "#53dfff"
     property color muted: "#7193a8"
+    property bool startupComplete: false
+
+    Timer {
+        interval: 1900
+        running: true
+        onTriggered: root.startupComplete = true
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -203,6 +211,57 @@ ApplicationWindow {
                 text: "AUDIO LOCAL · TRANSCRIPTION CLOUD APRÈS ACTIVATION"
                 color: root.muted
                 font.pixelSize: 9
+            }
+        }
+    }
+
+    Rectangle {
+        id: startupOverlay
+        anchors.fill: parent
+        z: 20
+        color: "#020811"
+        opacity: root.startupComplete ? 0 : 1
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 650 } }
+
+        Column {
+            anchors.centerIn: parent
+            spacing: 18
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "J"
+                color: root.cyan
+                font.pixelSize: 92
+                font.family: "Segoe UI Light"
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "J.A.R.V.I.S."
+                color: root.cyan
+                font.pixelSize: 22
+                font.letterSpacing: 7
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "INITIALIZING SYSTEMS"
+                color: root.muted
+                font.pixelSize: 9
+                font.letterSpacing: 3
+            }
+            Rectangle {
+                width: 180; height: 2
+                color: "#163c51"
+                anchors.horizontalCenter: parent.horizontalCenter
+                Rectangle {
+                    width: parent.width * 0.72
+                    height: parent.height
+                    color: root.cyan
+                    SequentialAnimation on x {
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0; to: 50; duration: 700 }
+                        NumberAnimation { from: 50; to: 0; duration: 700 }
+                    }
+                }
             }
         }
     }
