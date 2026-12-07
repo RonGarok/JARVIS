@@ -1,4 +1,5 @@
 """Local TCP bridge between the Python backend and native Win32 overlay."""
+import hmac
 import socket
 import threading
 
@@ -11,9 +12,10 @@ class UiBridge(QObject):
     toggle_requested = Signal()
     shell_requested = Signal(str)
 
-    def __init__(self, controller, parent=None):
+    def __init__(self, controller, token: str, parent=None):
         super().__init__(parent)
         self.controller = controller
+        self._token = token
         self.server = None
         self.thread = None
         self.stop_event = threading.Event()
@@ -53,6 +55,7 @@ class UiBridge(QObject):
             with conn:
                 conn.settimeout(1.0)
                 buf = b""
+                authenticated = False
                 try:
                     while not self.stop_event.is_set():
                         data = conn.recv(4096)
@@ -65,7 +68,15 @@ class UiBridge(QObject):
                         while b"\n" in buf:
                             line, buf = buf.split(b"\n", 1)
                             cmd = line.decode("utf-8", errors="replace").strip()
-                            if cmd == "GET":
+                            if cmd.startswith("AUTH|"):
+                                candidate = cmd[5:]
+                                if not hmac.compare_digest(candidate, self._token):
+                                    break
+                                authenticated = True
+                                conn.sendall(b"AUTH_OK\\n")
+                            elif not authenticated:
+                                break
+                            elif cmd == "GET":
                                 state = self.controller.state
                                 mic = "1" if self.controller.microphoneEnabled else "0"
                                 with self._lock:
