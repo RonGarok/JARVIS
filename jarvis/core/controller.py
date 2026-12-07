@@ -124,9 +124,14 @@ class AssistantController(QObject):
                 "que des tests matériels non réalisés ont réussi."
             ),
         }], self)
+        self._startup_worker.connected.connect(self._on_openrouter_connected)
         self._startup_worker.completed.connect(self._on_startup_greeting)
         self._startup_worker.failed.connect(self._on_startup_greeting_failed)
         self._startup_worker.start()
+
+    @Slot(str)
+    def _on_openrouter_connected(self, message: str):
+        self.bootLog.emit(message)
 
     @Slot(str)
     def _on_startup_greeting(self, answer: str):
@@ -135,7 +140,7 @@ class AssistantController(QObject):
 
     @Slot(str)
     def _on_startup_greeting_failed(self, error: str):
-        self.bootLog.emit("OpenRouter indisponible : message local de secours")
+        self.bootLog.emit("OpenRouter ERREUR : " + " ".join(error.split())[:105])
         self._deliver_response(
             "Bonjour. JARVIS est démarré. Le service OpenRouter n'est pas disponible "
             "pour le moment, mais je peux tout de même répondre aux commandes locales."
@@ -190,6 +195,7 @@ class AssistantController(QObject):
         self._set_state("thinking")
         self._set_status("JARVIS réfléchit avec OpenRouter…")
         self._chat_worker = ChatWorker(self._conversation.copy(), self)
+        self._chat_worker.connected.connect(self._on_openrouter_connected)
         self._chat_worker.completed.connect(self._on_chat_response)
         self._chat_worker.failed.connect(self._on_chat_error)
         self._chat_worker.start()
