@@ -138,7 +138,7 @@ static BOOL ConnectBackend(void) {
         return FALSE;
     }
     g_socket = s;
-    AddBootLine(L"> connect(127.0.0.1:47831)  [OK]", FALSE);
+    AddBootLine(L"> Backend Python connecté", FALSE);
     return TRUE;
 }
 
@@ -214,11 +214,11 @@ static void PollBackend(void) {
         if (!g_bridge_seen) {
             g_bridge_seen = TRUE;
             wchar_t line[160];
-            swprintf_s(line, 160, L"> GET /status -> %S  [OK]", snapshot);
+            swprintf_s(line, 160, L"> Communication avec le moteur vocal établie", snapshot);
             AddBootLine(line, FALSE);
         } else if (g_boot && g_boot_lines < BOOT_MAX_LINES) {
             wchar_t line[160];
-            swprintf_s(line, 160, L"> status changed -> %S", snapshot);
+            swprintf_s(line, 160, L"> État de JARVIS actualisé", snapshot);
             AddBootLine(line, FALSE);
         }
     }
@@ -620,12 +620,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == ANIM_TIMER) {
             if (!g_boot) InvalidateRect(h, NULL, FALSE);
             else if (GetTickCount() - g_started >= 9000 && !g_bridge_seen) {
-                AddBootLine(L"> TCP bridge unavailable  [WARN]", TRUE);
+                AddBootLine(L"> Connexion au backend impossible  [WARN]", TRUE);
                 FinishBoot(h);
             } else if (g_bridge_seen && g_boot_message_seen && GetTickCount() - g_started >= 4200) {
                 FinishBoot(h);
             } else if (g_bridge_seen && GetTickCount() - g_started >= 25000 && !g_boot_message_seen) {
-                AddBootLine(L"> startup greeting timeout  [WARN]", TRUE);
+                AddBootLine(L"> Message de bienvenue non reçu  [WARN]", TRUE);
                 FinishBoot(h);
             }
         } else if (w == POLL_TIMER) {
@@ -673,13 +673,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     (void)prev; (void)cmd; (void)show;
     /* Prevent Windows from bitmap-scaling the layered overlay on high-DPI displays. */
     if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
-        AddBootLine(L"> SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)  [OK]", FALSE);
+        AddBootLine(L"> Affichage haute résolution configuré", FALSE);
     else
-        AddBootLine(L"> DPI awareness already set or unavailable  [INFO]", FALSE);
+        AddBootLine(L"> Configuration d’affichage Windows détectée", FALSE);
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2,2), &wd)) return 1;
     g_started = GetTickCount();
-    AddBootLine(L"> WSAStartup(MAKEWORD(2,2))  [OK]", FALSE);
+    AddBootLine(L"> Réseau local initialisé", FALSE);
 
     WNDCLASSEXW wc = {0};
     wc.cbSize = sizeof(wc);
@@ -714,12 +714,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         NULL, NULL, inst, NULL);
     if (!win) return 3;
     g_window = win;
-    AddBootLine(L"> CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST)  [OK]", FALSE);
+    AddBootLine(L"> Interface native initialisée", FALSE);
 
     ShowWindow(win, SW_SHOWNOACTIVATE);
     SetTimer(win, ANIM_TIMER, ANIM_MS, NULL);
     SetTimer(win, POLL_TIMER, POLL_MS, NULL);
-    AddBootLine(L"> SetTimer(ANIM_TIMER, 16 ms)  [OK]", FALSE);
+    AddBootLine(L"> Animation de l’interface lancée", FALSE);
     InvalidateRect(win, NULL, FALSE);
 
     MSG msg;
