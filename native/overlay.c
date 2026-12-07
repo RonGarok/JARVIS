@@ -440,6 +440,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     (void)prev; (void)cmd; (void)show;
+    /* Prevent Windows from bitmap-scaling the layered overlay on high-DPI displays. */
+    if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+        AddBootLine(L"> SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)  [OK]", FALSE);
+    else
+        AddBootLine(L"> DPI awareness already set or unavailable  [INFO]", FALSE);
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2,2), &wd)) return 1;
     g_started = GetTickCount();
