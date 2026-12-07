@@ -19,7 +19,7 @@
 #define SCALE 2
 #define ORB_SIZE 196
 #define BOOT_WIDTH 1060
-#define BOOT_HEIGHT 760
+#define BOOT_HEIGHT 780
 #define BOOT_MAX_LINES 20
 
 typedef struct {
@@ -246,13 +246,13 @@ static void DrawBoot(HDC dc, int w, int h) {
     if (ox < 24) ox = 24;
     if (oy < 18) oy = 18;
     ox *= SCALE; oy *= SCALE;
-    HFONT title = CreateFontW(-32*SCALE, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE,
+    HFONT title = CreateFontW(-38*SCALE, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Light");
-    HFONT subtitle = CreateFontW(-13*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    HFONT subtitle = CreateFontW(-16*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    HFONT mono = CreateFontW(-17*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    HFONT mono = CreateFontW(-21*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         FIXED_PITCH | FF_MODERN, L"Cascadia Mono");
 
@@ -268,7 +268,7 @@ static void DrawBoot(HDC dc, int w, int h) {
 
     SelectObject(dc, mono);
     for (int i = 0; i < g_boot_lines; ++i) {
-        int y = oy + (145 + i * 25) * SCALE;
+        int y = oy + (145 + i * 30) * SCALE;
         SetTextColor(dc, g_log[i].warning ? RGB(255,170,105) : RGB(155,215,225));
         TextOutW(dc, ox + 58*SCALE, y, g_log[i].text, (int)wcslen(g_log[i].text));
     }
@@ -331,7 +331,7 @@ static void RenderLayered(HWND hwnd) {
                     size_t p = ((size_t)(y*SCALE+yy)*(size_t)(w*SCALE)+(size_t)(x*SCALE+xx))*4;
                     unsigned int b=src[p], g=src[p+1], r=src[p+2];
                     sb += b; sg += g; sr += r;
-                    sa += (r == 0 && g == 0 && b == 0) ? 190u : (r > g ? (r > b ? r : b) : (g > b ? g : b));
+                    unsigned int peak = r > g ? (r > b ? r : b) : (g > b ? g : b);\n                    if (g_boot) {\n                        unsigned int coverage = peak;\n                        sa += 148u + (coverage * 107u) / 255u;\n                    } else {\n                        sa += peak;\n                    }
                 }
             }
             size_t q = ((size_t)y*(size_t)w+(size_t)x)*4;
