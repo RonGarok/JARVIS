@@ -125,7 +125,7 @@ static BOOL ConnectBackend(void) {
         return FALSE;
     }
     char auth[600];
-    snprintf(auth, sizeof(auth), "AUTH|%s\\n", token);
+    snprintf(auth, sizeof(auth), "AUTH|%s\n", token);
     if (send(s, auth, (int)strlen(auth), 0) <= 0) {
         closesocket(s);
         return FALSE;
