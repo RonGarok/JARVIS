@@ -331,7 +331,13 @@ static void RenderLayered(HWND hwnd) {
                     size_t p = ((size_t)(y*SCALE+yy)*(size_t)(w*SCALE)+(size_t)(x*SCALE+xx))*4;
                     unsigned int b=src[p], g=src[p+1], r=src[p+2];
                     sb += b; sg += g; sr += r;
-                    unsigned int peak = r > g ? (r > b ? r : b) : (g > b ? g : b);\n                    if (g_boot) {\n                        unsigned int coverage = peak;\n                        sa += 148u + (coverage * 107u) / 255u;\n                    } else {\n                        sa += peak;\n                    }
+                    unsigned int peak = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                    if (g_boot) {
+                        unsigned int coverage = peak;
+                        sa += 148u + (coverage * 107u) / 255u;
+                    } else {
+                        sa += peak;
+                    }
                 }
             }
             size_t q = ((size_t)y*(size_t)w+(size_t)x)*4;
