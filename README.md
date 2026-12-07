@@ -1,35 +1,68 @@
 # J.A.R.V.I.S.
 
-**Assistant vocal Windows** — Python, PySide6 / Qt Quick, détection locale du mot d'activation et services IA en ligne.
+**Assistant vocal Windows** — interface native Win32 en C, moteur vocal et IA en Python.
 
-## Version actuelle : 0.3.1
+## Architecture actuelle
 
-- Démarrage avec journal de diagnostic façon terminal, puis fermeture de cette fenêtre.
-- Petit orb flottant toujours au premier plan : sa couleur indique l'état de JARVIS.
-- Clic sur l'orb pour couper ou réactiver le microphone ; déplacement par glisser-déposer.
-- Détection locale de « Hey JARVIS ».
-- Transcription avec Fish Audio via OpenRouter.
-- Conversations en français avec ERNIE 5.5 Flash Preview via OpenRouter.
-- Réponses vocales françaises via Edge TTS.
-- Premières commandes locales : heure, date, aide, présentation, ouverture du Bloc-notes et de la Calculatrice.
-- Historique court de conversation.
+- **Interface C native** : overlay Windows sans barre de titre ni cadre, transparent hors du cercle, toujours au premier plan.
+- **Démarrage** : journal de démarrage dessiné directement par Win32, puis réduction vers un petit orb flottant.
+- **Interaction** : clic sur l'orb pour couper/réactiver le microphone ; glisser-déposer pour déplacer l'orb.
+- **Backend Python** : détection locale « Hey JARVIS », capture micro, transcription Fish Audio via OpenRouter, conversation ERNIE et synthèse Edge TTS française.
+- **Communication UI/backend** : socket TCP limitée à localhost (127.0.0.1), utilisée pour l'état et le clic micro.
 
-## Installation
+## Compilation de l'interface C
 
-Voir [INSTALL.md](INSTALL.md).
+Prérequis : Visual Studio Build Tools avec la charge de travail **Développement Desktop en C++** (compilateur MSVC x64).
+
+Ouvre **x64 Native Tools Command Prompt for VS**, place-toi à la racine du dépôt, puis exécute :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\build.ps1
+```
+
+Le binaire est créé dans `native\build\JARVISOverlay.exe`.
+
+## Installation du backend Python
+
+Windows 10/11 64 bits, Python 3.11 ou 3.12, microphone, haut-parleurs et connexion Internet :
 
 ```powershell
 git pull origin main
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Renseigne `OPENROUTER_API_KEY` dans le fichier local `.env`. Ne partage jamais ce fichier.
+
+## Lancement
+
+Après compilation de l'overlay :
+
+```powershell
 python -m jarvis.main
 ```
 
-La clé `OPENROUTER_API_KEY` doit être définie dans le fichier local `.env`.
+Le backend Python démarre en arrière-plan et lance l'overlay natif C. Fermer l'overlay ferme aussi le backend.
 
-## Confidentialité
+## Commandes vocales initiales
 
-La détection du mot d'activation s'effectue localement. L'audio n'est envoyé à Fish Audio qu'après activation. Le texte transcrit et l'historique récent sont envoyés à ERNIE via OpenRouter. Edge TTS transmet le texte de la réponse au service vocal. Ne partage jamais le fichier `.env`.
+- « Hey JARVIS, quelle heure est-il ? »
+- « Hey JARVIS, quelle est la date ? »
+- « Hey JARVIS, aide-moi. »
+- « Hey JARVIS, présente-toi. »
+- « Hey JARVIS, ouvre le bloc-notes. »
+- « Hey JARVIS, ouvre la calculatrice. »
 
-## Limites
+Les autres demandes passent par ERNIE et les réponses sont prononcées en français avec Edge TTS.
 
-JARVIS peut répondre et exécuter les quelques commandes locales explicitement autorisées ci-dessus. Il ne dispose pas d'un accès général au système ni d'une exécution libre de commandes Windows.
+## Confidentialité et limites
+
+- Le mot d'activation est détecté localement.
+- L'audio est envoyé à Fish Audio uniquement après activation.
+- Le texte transcrit et l'historique récent sont envoyés à ERNIE via OpenRouter.
+- Edge TTS transmet le texte de la réponse au service vocal.
+- Le backend n'exécute que les commandes locales explicitement autorisées.
+- Le pont local écoute uniquement sur 127.0.0.1.
