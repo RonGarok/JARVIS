@@ -111,19 +111,24 @@ class WakeWordWorker(QThread):
 
         for rate in rates:
             for channel_count in channels:
-                kwargs = {
+                base = {
                     "device": device_index,
                     "channels": channel_count,
                     "dtype": "int16",
                     "samplerate": rate,
                 }
+                variants = []
                 if extra is not None:
-                    kwargs["extra_settings"] = extra
-                try:
-                    sd.check_input_settings(**kwargs)
-                    yield kwargs
-                except Exception:
-                    continue
+                    with_wasapi = dict(base)
+                    with_wasapi["extra_settings"] = extra
+                    variants.append(with_wasapi)
+                variants.append(base)
+                for kwargs in variants:
+                    try:
+                        sd.check_input_settings(**kwargs)
+                        yield kwargs
+                    except Exception:
+                        continue
 
     @staticmethod
     def _available_inputs(sd) -> str:
@@ -162,7 +167,7 @@ class WakeWordWorker(QThread):
                     candidate = sd.InputStream(
                         **options,
                         blocksize=max(1, round(options["samplerate"] * BLOCK_SECONDS)),
-                        latency="low",
+                        latency="high",
                     )
                     candidate.start()
                     stream = candidate
