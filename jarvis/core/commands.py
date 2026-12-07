@@ -4,7 +4,6 @@ import sys
 import unicodedata
 from datetime import datetime
 
-from jarvis.core.terminal import run_safe_terminal_command
 
 DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
@@ -42,10 +41,6 @@ def handle_local_command(transcript: str) -> str | None:
     if any(p in command for p in ("aide", "quelles commandes", "que peux tu faire", "commandes disponibles")):
         return ("Je peux répondre à vos questions, ouvrir des applications et consulter des informations Windows. "
                 "Pour le terminal, demandez par exemple : « terminal, affiche la configuration réseau ».")
-
-    terminal_result = run_safe_terminal_command(command)
-    if terminal_result is not None:
-        return terminal_result
 
     app_commands = {
         "ouvre le bloc notes": ("notepad.exe", "J'ouvre le Bloc-notes."),
