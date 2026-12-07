@@ -77,7 +77,7 @@ Fermer l'overlay ferme aussi le backend.
 
 ## Capacités et limites
 
-JARVIS peut répondre aux questions générales prises en charge par le modèle, expliquer, aider à programmer et dépanner. Cela ne signifie pas qu'il sait littéralement tout : ses réponses dépendent du modèle, de sa connexion et de la fraîcheur de ses connaissances. Les recherches web en direct et le contrôle arbitraire de Windows ne sont pas encore intégrés.
+JARVIS peut répondre aux questions générales prises en charge par le modèle, expliquer, aider à programmer et dépanner. Cela ne signifie pas qu'il sait littéralement tout : ses réponses dépendent du modèle, de sa connexion et de la fraîcheur de ses connaissances. Les recherches web en direct et l'exécution de commandes PowerShell arbitraires ne sont pas intégrées ; seules les actions autorisées dans le moteur local sont disponibles.
 
 ## Confidentialité
 
@@ -86,5 +86,5 @@ JARVIS peut répondre aux questions générales prises en charge par le modèle,
 - L'audio est envoyé à Fish Audio via OpenRouter après activation.
 - Le texte transcrit et l'historique récent sont envoyés au modèle conversationnel via OpenRouter.
 - Le texte de bienvenue et les réponses sont transmis à Edge TTS pour la synthèse vocale.
-- Le pont local écoute uniquement sur `127.0.0.1` et exige un jeton aléatoire propre à chaque lancement avant d'accepter les commandes de la console.
+- Le pont local écoute uniquement sur `127.0.0.1` et exige un jeton aléatoire propre à chaque lancement avant d'accepter les échanges avec l'overlay.
 - Les actions Windows sont limitées à une liste d'outils contrôlés ; aucune commande PowerShell arbitraire n'est injectée depuis le modèle.
