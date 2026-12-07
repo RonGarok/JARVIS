@@ -9,7 +9,7 @@ from jarvis.audio.wakeword import WakeWordWorker
 from jarvis.config import TTS_VOICE, WAKEWORD_MODEL, WAKEWORD_THRESHOLD
 from jarvis.core.commands import handle_local_command
 from jarvis.core.terminal import PowerShellWorker
-from jarvis.system_metrics import SystemMetrics
+from jarvis.system_metrics import SystemMetricsWorker
 
 
 class AssistantController(QObject):
@@ -39,8 +39,11 @@ class AssistantController(QObject):
         self._tts_worker = None
         self._shell_worker = None
         self._startup_greeting_started = False
-        self._metrics = SystemMetrics()
         self._metrics_text = "N/D;N/D;N/D;N/D;N/D;N/D"
+        self._metrics_worker = SystemMetricsWorker(self)
+        self._metrics_worker.updated.connect(self._on_metrics_updated)
+        self._metrics_worker.failed.connect(self._on_metrics_failed)
+        self._metrics_worker.start()
         self._shell_output = "Console PowerShell prête. Commandes exécutées sans élévation."
 
         self._audio_output = QAudioOutput(self)
@@ -48,11 +51,6 @@ class AssistantController(QObject):
         self._player.setAudioOutput(self._audio_output)
         self._player.playbackStateChanged.connect(self._on_playback_state)
 
-        self._metrics_timer = QTimer(self)
-        self._metrics_timer.setInterval(1500)
-        self._metrics_timer.timeout.connect(self._update_metrics)
-        self._metrics_timer.start()
-        QTimer.singleShot(300, self._update_metrics)
         QTimer.singleShot(900, self.start_voice_engine)
         QTimer.singleShot(1700, self.startup_greeting)
         # Decorative interface messages are deliberately labelled as visual-only.
@@ -111,15 +109,15 @@ class AssistantController(QObject):
             self._microphone_enabled = value
             self.microphoneEnabledChanged.emit()
 
-    def _update_metrics(self):
-        try:
-            values = self._metrics.snapshot()
-            encoded = ";".join(values[key] for key in ("cpu", "gpu", "ram", "disk", "down", "up"))
-            if encoded != self._metrics_text:
-                self._metrics_text = encoded
-                self.metricsChanged.emit()
-        except Exception as exc:
-            self.bootLog.emit(f"Monitoring indisponible : {exc}")
+    @Slot(str)
+    def _on_metrics_updated(self, encoded: str):
+        if encoded != self._metrics_text:
+            self._metrics_text = encoded
+            self.metricsChanged.emit()
+
+    @Slot(str)
+    def _on_metrics_failed(self, error: str):
+        self.bootLog.emit("Monitoring : " + error[:100])
 
     @Slot(str)
     def runShellCommand(self, command: str):
@@ -333,11 +331,13 @@ class AssistantController(QObject):
 
     @Slot()
     def stop(self):
-        self._metrics_timer.stop()
+        if self._metrics_worker and self._metrics_worker.isRunning():
+            self._metrics_worker.stop()
+            self._metrics_worker.wait(2500)
         if self._wake_worker and self._wake_worker.isRunning():
             self._wake_worker.stop()
             self._wake_worker.wait(2500)
         if self._shell_worker and self._shell_worker.isRunning():
-            self._shell_worker.wait(1000)
+            self._shell_worker.wait(26000)
         self._set_microphone_enabled(False)
         self._player.stop()
