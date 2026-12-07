@@ -10,7 +10,6 @@ HOST, PORT = "127.0.0.1", 47831
 
 class UiBridge(QObject):
     toggle_requested = Signal()
-    shell_requested = Signal(str)
 
     def __init__(self, controller, token: str, parent=None):
         super().__init__(parent)
@@ -22,7 +21,6 @@ class UiBridge(QObject):
         self._lock = threading.Lock()
         self._boot_messages = []
         self.toggle_requested.connect(controller.toggleMicrophone)
-        self.shell_requested.connect(controller.runShellCommand)
         controller.bootLog.connect(self._set_boot_message)
 
     def _set_boot_message(self, message: str):
@@ -90,10 +88,6 @@ class UiBridge(QObject):
                                 conn.sendall(payload.encode("utf-8"))
                             elif cmd == "TOGGLE":
                                 self.toggle_requested.emit()
-                            elif cmd.startswith("RUN|"):
-                                command = cmd[4:].strip()
-                                if command and len(command) <= 1200:
-                                    self.shell_requested.emit(command)
                 except (OSError, ConnectionError):
                     pass
 
