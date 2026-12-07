@@ -232,7 +232,8 @@ static BOOL IsRiskyCommand(wchar_t *command) {
         L"remove-item", L"clear-content", L"set-content", L"move-item", L"rename-item",
         L" del ", L"del ", L"erase ", L"format ", L"clear-disk",
         L"shutdown", L"restart-computer", L"stop-computer", L"stop-process",
-        L"taskkill", L"reg delete", L"set-executionpolicy", L"diskpart",\n        L"stop-service", L"set-service", L"set-itemproperty", L"new-item",
+        L"taskkill", L"reg delete", L"set-executionpolicy", L"diskpart",
+        L"stop-service", L"set-service", L"set-itemproperty", L"new-item",
         L"rmdir", L"rd /s", L"cipher /w", L"bcdedit", L"manage-bde"
     };
     for (int i = 0; i < (int)(sizeof(tokens)/sizeof(tokens[0])); ++i)
