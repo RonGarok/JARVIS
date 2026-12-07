@@ -16,11 +16,11 @@
 #define POLL_TIMER 2
 #define ANIM_MS 16
 #define POLL_MS 350
-#define SCALE 4
+#define SCALE 2
 #define ORB_SIZE 196
-#define BOOT_WIDTH 920
-#define BOOT_HEIGHT 440
-#define BOOT_MAX_LINES 10
+#define BOOT_WIDTH 1060
+#define BOOT_HEIGHT 760
+#define BOOT_MAX_LINES 20
 
 typedef struct {
     wchar_t text[160];
@@ -30,7 +30,7 @@ typedef struct {
 static SOCKET g_socket = INVALID_SOCKET;
 static HWND g_window = NULL;
 static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE;
-static BOOL g_mic_enabled = FALSE, g_bridge_seen = FALSE;
+static BOOL g_mic_enabled = FALSE, g_bridge_seen = FALSE, g_boot_message_seen = FALSE;
 static POINT g_drag_offset = {0,0}, g_drag_start = {0,0};
 static int g_boot_lines = 0;
 static BootLine g_log[BOOT_MAX_LINES];
@@ -102,8 +102,8 @@ static void PollBackend(void) {
         return;
     }
 
-    char b[128] = {0};
-    int n = recv(g_socket, b, 127, 0);
+    char b[512] = {0};
+    int n = recv(g_socket, b, 511, 0);
     if (n <= 0) {
         closesocket(g_socket);
         g_socket = INVALID_SOCKET;
@@ -112,9 +112,23 @@ static void PollBackend(void) {
     b[n] = 0;
 
     char *sep = strchr(b, '|');
+    char *boot_message = NULL;
     if (sep) {
         *sep = 0;
         g_mic_enabled = (sep[1] == '1');
+        char *second = strchr(sep + 1, '|');
+        if (second) {
+            *second = 0;
+            boot_message = second + 1;
+        }
+    }
+    if (boot_message && *boot_message && g_boot) {
+        wchar_t converted[150] = {0};
+        wchar_t line[160] = {0};
+        MultiByteToWideChar(CP_UTF8, 0, boot_message, -1, converted, 145);
+        swprintf_s(line, 160, L"> %s", converted);
+        g_boot_message_seen = TRUE;
+        AddBootLine(line, FALSE);
     }
 
     if (!strcmp(b, "listening")) g_state_color = RGB(72,220,245);
@@ -223,7 +237,12 @@ static void DrawOrb(HDC dc, int w, int h) {
     }
 }
 
-static void DrawBoot(HDC dc) {
+static void DrawBoot(HDC dc, int w, int h) {
+    int ox = ((w / SCALE) - BOOT_WIDTH) / 2;
+    int oy = ((h / SCALE) - BOOT_HEIGHT) / 2;
+    if (ox < 24) ox = 24;
+    if (oy < 18) oy = 18;
+    ox *= SCALE; oy *= SCALE;
     HFONT title = CreateFontW(-32*SCALE, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Light");
@@ -237,18 +256,18 @@ static void DrawBoot(HDC dc) {
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ old = SelectObject(dc, title);
     SetTextColor(dc, RGB(125,230,248));
-    TextOutW(dc, 54*SCALE, 38*SCALE, L"J.A.R.V.I.S.", 12);
+    TextOutW(dc, ox + 54*SCALE, oy + 38*SCALE, L"J.A.R.V.I.S.", 12);
 
     SelectObject(dc, subtitle);
     SetTextColor(dc, RGB(130,165,180));
-    TextOutW(dc, 57*SCALE, 88*SCALE,
+    TextOutW(dc, ox + 57*SCALE, oy + 88*SCALE,
         L"NATIVE RUNTIME  /  INITIALISATION EN COURS", 43);
 
     SelectObject(dc, mono);
     for (int i = 0; i < g_boot_lines; ++i) {
-        int y = (145 + i * 27) * SCALE;
+        int y = oy + (145 + i * 25) * SCALE;
         SetTextColor(dc, g_log[i].warning ? RGB(255,170,105) : RGB(155,215,225));
-        TextOutW(dc, 58*SCALE, y, g_log[i].text, (int)wcslen(g_log[i].text));
+        TextOutW(dc, ox + 58*SCALE, y, g_log[i].text, (int)wcslen(g_log[i].text));
     }
 
     SelectObject(dc, old);
@@ -296,7 +315,7 @@ static void RenderLayered(HWND hwnd) {
     FillRect(hiDC, &full, black);
     DeleteObject(black);
 
-    if (g_boot) DrawBoot(hiDC);
+    if (g_boot) DrawBoot(hiDC, w*SCALE, h*SCALE);
     else DrawOrb(hiDC, w*SCALE, h*SCALE);
 
     unsigned char *src = (unsigned char*)hiBits;
@@ -309,7 +328,7 @@ static void RenderLayered(HWND hwnd) {
                     size_t p = ((size_t)(y*SCALE+yy)*(size_t)(w*SCALE)+(size_t)(x*SCALE+xx))*4;
                     unsigned int b=src[p], g=src[p+1], r=src[p+2];
                     sb += b; sg += g; sr += r;
-                    sa += (r > g ? (r > b ? r : b) : (g > b ? g : b));
+                    sa += (r == 0 && g == 0 && b == 0) ? 190u : (r > g ? (r > b ? r : b) : (g > b ? g : b));
                 }
             }
             size_t q = ((size_t)y*(size_t)w+(size_t)x)*4;
@@ -363,7 +382,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (GetTickCount() - g_started >= 9000 && !g_bridge_seen) {
                 AddBootLine(L"> TCP bridge unavailable  [WARN]", TRUE);
                 FinishBoot(h);
-            } else if (g_bridge_seen && GetTickCount() - g_started >= 4200) {
+            } else if (g_bridge_seen && g_boot_message_seen && GetTickCount() - g_started >= 4200) {
+                FinishBoot(h);
+            } else if (g_bridge_seen && GetTickCount() - g_started >= 15000 && !g_boot_message_seen) {
+                AddBootLine(L"> startup greeting timeout  [WARN]", TRUE);
                 FinishBoot(h);
             }
         } else if (w == POLL_TIMER) {
@@ -424,9 +446,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
     HWND win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         wc.lpszClassName, L"J.A.R.V.I.S.", WS_POPUP,
-        (GetSystemMetrics(SM_CXSCREEN)-BOOT_WIDTH)/2,
-        (GetSystemMetrics(SM_CYSCREEN)-BOOT_HEIGHT)/2,
-        BOOT_WIDTH, BOOT_HEIGHT, NULL, NULL, inst, NULL);
+        0, 0,
+        GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN),
+        NULL, NULL, inst, NULL);
     if (!win) return 3;
     g_window = win;
     AddBootLine(L"> CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST)  [OK]", FALSE);
