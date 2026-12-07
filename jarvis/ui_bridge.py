@@ -1,19 +1,30 @@
-"""Local TCP bridge between the Python voice backend and native Win32 overlay."""
+"""Local TCP bridge between the Python backend and native Win32 overlay."""
 import socket
 import threading
 from PySide6.QtCore import QObject, Signal
 
 HOST, PORT = "127.0.0.1", 47831
 
+
 class UiBridge(QObject):
     toggle_requested = Signal()
+
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self.controller = controller
         self.server = None
         self.thread = None
         self.stop_event = threading.Event()
+        self._lock = threading.Lock()
+        self._boot_message = ""
         self.toggle_requested.connect(controller.toggleMicrophone)
+        controller.bootLog.connect(self._set_boot_message)
+
+    def _set_boot_message(self, message: str):
+        # One-line UTF-8 payload; never allow protocol delimiters/newlines.
+        safe = " ".join(str(message).replace("|", " ").split())
+        with self._lock:
+            self._boot_message = safe[:240]
 
     def start(self):
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -37,7 +48,7 @@ class UiBridge(QObject):
                 buf = b""
                 try:
                     while not self.stop_event.is_set():
-                        data = conn.recv(128)
+                        data = conn.recv(512)
                         if not data:
                             break
                         buf += data
@@ -47,7 +58,9 @@ class UiBridge(QObject):
                             if cmd == "GET":
                                 state = self.controller.state
                                 mic = "1" if self.controller.microphoneEnabled else "0"
-                                conn.sendall(f"{state}|{mic}\n".encode("ascii"))
+                                with self._lock:
+                                    message, self._boot_message = self._boot_message, ""
+                                conn.sendall(f"{state}|{mic}|{message}\n".encode("utf-8"))
                             elif cmd == "TOGGLE":
                                 self.toggle_requested.emit()
 
