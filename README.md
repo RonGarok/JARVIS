@@ -1,30 +1,35 @@
 # J.A.R.V.I.S.
 
-**Personal Windows voice assistant** — Python, PySide6 / Qt Quick, local wake-word detection and cloud AI services.
+**Assistant vocal Windows** — Python, PySide6 / Qt Quick, détection locale du mot d'activation et services IA en ligne.
 
-## Current release: 0.3.0
+## Version actuelle : 0.3.1
 
-- **v0.1:** holographic Windows desktop shell, animated startup sequence and explicit assistant states.
-- **v0.2:** local "Hey JARVIS" wake-word detection, microphone capture and French speech output.
-- **v0.3:** Fish Audio transcription and ERNIE 5.5 Flash Preview conversations through OpenRouter, with short multi-turn conversation history.
+- Démarrage avec journal de diagnostic façon terminal, puis fermeture de cette fenêtre.
+- Petit orb flottant toujours au premier plan : sa couleur indique l'état de JARVIS.
+- Clic sur l'orb pour couper ou réactiver le microphone ; déplacement par glisser-déposer.
+- Détection locale de « Hey JARVIS ».
+- Transcription avec Fish Audio via OpenRouter.
+- Conversations en français avec ERNIE 5.5 Flash Preview via OpenRouter.
+- Réponses vocales françaises via Edge TTS.
+- Premières commandes locales : heure, date, aide, présentation, ouverture du Bloc-notes et de la Calculatrice.
+- Historique court de conversation.
 
-## Quick start
+## Installation
 
-See [INSTALL.md](INSTALL.md) for the full Windows setup. In short:
+Voir [INSTALL.md](INSTALL.md).
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+git pull origin main
 pip install -r requirements.txt
-Copy-Item .env.example .env
-# Add OPENROUTER_API_KEY to .env
 python -m jarvis.main
 ```
 
-## Privacy
+La clé `OPENROUTER_API_KEY` doit être définie dans le fichier local `.env`.
 
-The wake-word detector runs locally. JARVIS does not continuously upload microphone audio. After activation, a short recording is sent to Fish Audio through OpenRouter for transcription. The recognized text and recent conversation history are sent to ERNIE through OpenRouter. Speech output uses Edge TTS. The local `.env` file contains the API key and must never be committed.
+## Confidentialité
 
-## Scope
+La détection du mot d'activation s'effectue localement. L'audio n'est envoyé à Fish Audio qu'après activation. Le texte transcrit et l'historique récent sont envoyés à ERNIE via OpenRouter. Edge TTS transmet le texte de la réponse au service vocal. Ne partage jamais le fichier `.env`.
 
-JARVIS 0.3 is a conversational voice prototype. It does not yet execute Windows commands or control applications. Windows automation with explicit permissions is planned for v0.4.
+## Limites
+
+JARVIS peut répondre et exécuter les quelques commandes locales explicitement autorisées ci-dessus. Il ne dispose pas d'un accès général au système ni d'une exécution libre de commandes Windows.
