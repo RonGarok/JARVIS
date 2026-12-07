@@ -229,7 +229,8 @@ static BOOL IsRiskyCommand(wchar_t *command) {
     wcsncpy_s(lower, 1300, command, _TRUNCATE);
     CharLowerBuffW(lower, (DWORD)wcslen(lower));
     const wchar_t *tokens[] = {
-        L"remove-item", L"clear-content", L"set-content", L"move-item", L"rename-item",\n        L" del ", L"del ", L"erase ", L"format ", L"clear-disk",
+        L"remove-item", L"clear-content", L"set-content", L"move-item", L"rename-item",
+        L" del ", L"del ", L"erase ", L"format ", L"clear-disk",
         L"shutdown", L"restart-computer", L"stop-computer", L"stop-process",
         L"taskkill", L"reg delete", L"set-executionpolicy", L"diskpart",\n        L"stop-service", L"set-service", L"set-itemproperty", L"new-item",
         L"rmdir", L"rd /s", L"cipher /w", L"bcdedit", L"manage-bde"
