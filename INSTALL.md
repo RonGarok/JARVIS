@@ -1,15 +1,16 @@
 # Installation Windows
 
 ## Prérequis
+
 - Windows 10/11 64 bits
 - Python 3.11 ou 3.12
-- Microphone et haut-parleurs
-- Connexion Internet
+- Visual Studio Build Tools avec **Développement Desktop en C++** et MSVC x64
+- Microphone, haut-parleurs et connexion Internet
 - Clé API OpenRouter
 
-## Installation
+## 1. Récupérer le projet et installer Python
 
-Ouvre PowerShell dans le dossier du dépôt :
+Dans PowerShell, à la racine du dépôt :
 
 ```powershell
 git pull origin main
@@ -20,25 +21,46 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Dans `.env`, renseigne `OPENROUTER_API_KEY`. Ne publie jamais ce fichier.
+Ajoute ta clé dans `.env` sous `OPENROUTER_API_KEY=`. Si ton fichier `.env` existe déjà, ne le remplace pas : conserve ta clé.
 
-## Lancement
+## 2. Compiler l'interface C
+
+Ouvre **x64 Native Tools Command Prompt for VS** depuis le menu Démarrer de Windows. C'est important : cette console configure automatiquement le compilateur MSVC et l'environnement x64.
+
+Place-toi dans le dossier du dépôt, puis lance :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\build.ps1
+```
+
+Le programme natif sera généré ici :
+
+```text
+native\build\JARVISOverlay.exe
+```
+
+Le script appelle `cl.exe`, le compilateur C de Microsoft. Il lie les bibliothèques Windows User32, GDI et Winsock.
+
+## 3. Démarrer JARVIS
+
+Dans un terminal où l'environnement Python est activé :
 
 ```powershell
 python -m jarvis.main
 ```
 
-Au démarrage, JARVIS affiche un terminal de diagnostic animé. Il se ferme ensuite et laisse un petit orb flottant. L'orb peut être déplacé avec la souris. Un clic coupe ou réactive le microphone. La touche Échap ferme JARVIS.
+Le backend Python gère le microphone, la détection « Hey JARVIS », la transcription, l'IA et la voix. Le programme C dessine uniquement l'interface native et échange l'état avec Python sur localhost.
 
-## Pipeline vocal
+## Fonctionnement de l'overlay
 
-1. openWakeWord détecte localement « Hey JARVIS ».
-2. JARVIS enregistre une courte commande.
-3. Fish Audio `fish-audio/transcribe-2-pro:free` transcrit l'audio via OpenRouter.
-4. Les commandes locales connues sont traitées immédiatement ; les autres sont envoyées à ERNIE `baidu/ernie-5.5-flash-preview:free`.
-5. Edge TTS prononce la réponse avec la voix française `fr-FR-HenriNeural`.
+- Les lignes de démarrage sont dessinées par Win32.
+- Après le démarrage, seule une petite sphère reste affichée.
+- La couleur indique l'état : cyan à l'écoute, ambre pendant le traitement, vert pendant la réponse, rouge en cas d'erreur.
+- Un clic sur la sphère coupe ou réactive le microphone.
+- Un glisser-déposer déplace la sphère sans déclencher le clic.
+- Fermer l'overlay arrête le backend Python.
 
-## Premières commandes vocales
+## Commandes vocales initiales
 
 - « Hey JARVIS, quelle heure est-il ? »
 - « Hey JARVIS, quelle est la date ? »
@@ -47,13 +69,6 @@ Au démarrage, JARVIS affiche un terminal de diagnostic animé. Il se ferme ensu
 - « Hey JARVIS, ouvre le bloc-notes. »
 - « Hey JARVIS, ouvre la calculatrice. »
 
-Pour toute autre demande, JARVIS passe par ERNIE et répond en français.
-
 ## Notes
-- Le microphone reste utilisé localement pour détecter le mot d'activation tant qu'il est activé.
-- L'audio n'est envoyé au service de transcription qu'après détection.
-- Les services gratuits peuvent appliquer des limites ou être momentanément indisponibles.
-- La voix Edge TTS nécessite Internet.
-- L'orb devient rouge en cas d'erreur, cyan à l'écoute, ambre pendant le traitement et vert pendant la réponse.
-- Le clic sur l'orb coupe ou réactive le microphone ; glisse l'orb pour le déplacer.
-- JARVIS ne possède pas d'accès général au système. Seules les commandes locales explicitement listées sont exécutées.
+
+La détection du mot d'activation est locale. L'audio capturé après activation est transmis à Fish Audio via OpenRouter ; le texte et l'historique récent sont transmis à ERNIE ; Edge TTS nécessite Internet. Les modèles gratuits peuvent être limités ou indisponibles.
