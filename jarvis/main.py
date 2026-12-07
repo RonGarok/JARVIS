@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QTimer
 from jarvis.core.controller import AssistantController
 from jarvis.ui_bridge import UiBridge
 
@@ -24,6 +24,10 @@ def main():
         print("Overlay C introuvable. Compilez-le avec native/build.ps1.")
         return 2
     process = subprocess.Popen([str(overlay)], cwd=str(root))
+    monitor = QTimer()
+    monitor.setInterval(500)
+    monitor.timeout.connect(lambda: app.quit() if process.poll() is not None else None)
+    monitor.start()
     app.aboutToQuit.connect(bridge.stop)
     app.aboutToQuit.connect(controller.stop)
     app.aboutToQuit.connect(process.terminate)
