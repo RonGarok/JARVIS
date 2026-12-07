@@ -14,7 +14,7 @@
 #define ORB_SIZE 92
 static HWND g_hwnd;
 static SOCKET g_socket = INVALID_SOCKET;
-static BOOL g_boot = TRUE, g_drag = FALSE, g_mic_enabled = TRUE;
+static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE, g_mic_enabled = TRUE;
 static POINT g_drag_offset = {0,0};
 static COLORREF g_state_color = RGB(65,170,210);
 static DWORD g_started;
@@ -89,9 +89,9 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){
             g_boot=FALSE;SetWindowPos(h,HWND_TOPMOST,GetSystemMetrics(SM_CXSCREEN)-ORB_SIZE-28,GetSystemMetrics(SM_CYSCREEN)-ORB_SIZE-90,ORB_SIZE,ORB_SIZE,SWP_NOACTIVATE);
             SetLayeredWindowAttributes(h,RGB(1,1,1),0,LWA_COLORKEY);InvalidateRect(h,NULL,TRUE);
         }else if(!g_boot)PollBackend();return 0;
-    case WM_LBUTTONDOWN:if(!g_boot){g_drag=TRUE;SetCapture(h);g_drag_offset.x=GET_X_LPARAM(l);g_drag_offset.y=GET_Y_LPARAM(l);}return 0;
-    case WM_MOUSEMOVE:if(g_drag&&(w&MK_LBUTTON)){POINT p;GetCursorPos(&p);SetWindowPos(h,HWND_TOPMOST,p.x-g_drag_offset.x,p.y-g_drag_offset.y,ORB_SIZE,ORB_SIZE,SWP_NOACTIVATE);}return 0;
-    case WM_LBUTTONUP:if(g_drag){g_drag=FALSE;ReleaseCapture();SendToggle();}return 0;
+    case WM_LBUTTONDOWN:if(!g_boot){g_drag=TRUE;g_drag_moved=FALSE;SetCapture(h);g_drag_offset.x=GET_X_LPARAM(l);g_drag_offset.y=GET_Y_LPARAM(l);}return 0;
+    case WM_MOUSEMOVE:if(g_drag&&(w&MK_LBUTTON)){POINT p;GetCursorPos(&p);if(abs(p.x-(g_drag_offset.x+0))>4 || abs(p.y-(g_drag_offset.y+0))>4) g_drag_moved=TRUE;SetWindowPos(h,HWND_TOPMOST,p.x-g_drag_offset.x,p.y-g_drag_offset.y,ORB_SIZE,ORB_SIZE,SWP_NOACTIVATE);}return 0;
+    case WM_LBUTTONUP:if(g_drag){g_drag=FALSE;ReleaseCapture();if(!g_drag_moved)SendToggle();}return 0;
     case WM_DESTROY:if(g_socket!=INVALID_SOCKET)closesocket(g_socket);PostQuitMessage(0);return 0;
     }return DefWindowProcW(h,m,w,l);
 }
