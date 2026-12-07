@@ -73,7 +73,7 @@ class UiBridge(QObject):
                                 if not hmac.compare_digest(candidate, self._token):
                                     break
                                 authenticated = True
-                                conn.sendall(b"AUTH_OK\\n")
+                                conn.sendall(b"AUTH_OK\n")
                             elif not authenticated:
                                 break
                             elif cmd == "GET":
