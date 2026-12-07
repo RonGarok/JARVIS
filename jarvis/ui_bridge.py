@@ -25,7 +25,7 @@ class UiBridge(QObject):
         safe = " ".join(str(message).replace("|", " ").split())
         with self._lock:
             if len(self._boot_messages) < 20:
-                self._boot_messages.append(safe[:240])
+                self._boot_messages.append(safe[:130])
 
     def start(self):
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
