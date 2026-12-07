@@ -1,9 +1,10 @@
-"""Small, explicit allowlist of local French voice commands."""
+"""Explicit, safe local voice commands for JARVIS."""
 import subprocess
 import sys
 import unicodedata
 from datetime import datetime
 
+from jarvis.core.terminal import run_safe_terminal_command
 
 DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
@@ -20,44 +21,46 @@ def _normalize(value: str) -> str:
 def _launch_windows_app(executable: str) -> bool:
     if sys.platform != "win32":
         return False
-    subprocess.Popen([executable], shell=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    subprocess.Popen([executable], shell=False,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return True
 
 
 def handle_local_command(transcript: str) -> str | None:
-    """Return a French response for a known command; None delegates to ERNIE."""
+    """Handle exact local intents; unknown requests go to OpenRouter."""
     command = _normalize(transcript)
     now = datetime.now()
 
-    if any(phrase in command for phrase in ("quelle heure", "donne moi l heure", "il est quelle heure")):
+    if any(p in command for p in ("quelle heure", "donne moi l heure", "il est quelle heure")):
         return f"Il est {now:%H} heures {now:%M}."
-
-    if any(phrase in command for phrase in ("quelle date", "on est quel jour", "quel jour sommes nous", "quelle est la date")):
+    if any(p in command for p in ("quelle date", "on est quel jour", "quel jour sommes nous", "quelle est la date")):
         return f"Nous sommes {DAYS[now.weekday()]} {now.day} {MONTHS[now.month - 1]} {now.year}."
-
     if command in ("bonjour", "salut", "bonsoir", "coucou"):
         return "Bonjour. Je suis opérationnel et prêt à vous aider."
+    if any(p in command for p in ("qui es tu", "qui etes vous", "presente toi")):
+        return "Je suis JARVIS, votre assistant vocal personnel. Je peux répondre à vos questions et effectuer des actions locales autorisées."
+    if any(p in command for p in ("aide", "quelles commandes", "que peux tu faire", "commandes disponibles")):
+        return ("Je peux répondre à vos questions, ouvrir des applications et consulter des informations Windows. "
+                "Pour le terminal, demandez par exemple : « terminal, affiche la configuration réseau ».")
 
-    if any(phrase in command for phrase in ("qui es tu", "qui etes vous", "presente toi")):
-        return "Je suis JARVIS, votre assistant vocal personnel. Je peux répondre à vos questions et effectuer quelques commandes simples."
+    terminal_result = run_safe_terminal_command(command)
+    if terminal_result is not None:
+        return terminal_result
 
-    if any(phrase in command for phrase in ("aide", "quelles commandes", "que peux tu faire", "commandes disponibles")):
-        return "Pour commencer, demandez-moi l'heure ou la date, demandez-moi de me présenter, ou dites-moi d'ouvrir le bloc-notes ou la calculatrice."
-
-    if any(phrase in command for phrase in ("ouvre le bloc notes", "ouvre bloc notes", "lance le bloc notes", "ouvre le bloc-note", "ouvre le bloc-notes")):
+    app_commands = {
+        "ouvre le bloc notes": ("notepad.exe", "J'ouvre le Bloc-notes."),
+        "ouvre bloc notes": ("notepad.exe", "J'ouvre le Bloc-notes."),
+        "lance le bloc notes": ("notepad.exe", "J'ouvre le Bloc-notes."),
+        "ouvre la calculatrice": ("calc.exe", "J'ouvre la calculatrice."),
+        "ouvre calculatrice": ("calc.exe", "J'ouvre la calculatrice."),
+        "lance la calculatrice": ("calc.exe", "J'ouvre la calculatrice."),
+        "ouvre l explorateur": ("explorer.exe", "J'ouvre l'Explorateur de fichiers."),
+        "ouvre explorateur": ("explorer.exe", "J'ouvre l'Explorateur de fichiers."),
+    }
+    if command in app_commands:
+        executable, response = app_commands[command]
         try:
-            if _launch_windows_app("notepad.exe"):
-                return "J'ouvre le bloc-notes."
-            return "Cette commande est disponible uniquement sur Windows."
+            return response if _launch_windows_app(executable) else "Cette commande est disponible uniquement sur Windows."
         except OSError:
-            return "Je n'ai pas réussi à ouvrir le bloc-notes."
-
-    if any(phrase in command for phrase in ("ouvre la calculatrice", "ouvre calculatrice", "lance la calculatrice", "lance calculatrice")):
-        try:
-            if _launch_windows_app("calc.exe"):
-                return "J'ouvre la calculatrice."
-            return "Cette commande est disponible uniquement sur Windows."
-        except OSError:
-            return "Je n'ai pas réussi à ouvrir la calculatrice."
-
+            return "Je n'ai pas réussi à ouvrir cette application."
     return None
