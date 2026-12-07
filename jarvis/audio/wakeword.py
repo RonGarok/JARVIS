@@ -147,16 +147,27 @@ class WakeWordWorker(QThread):
     def run(self):
         try:
             import sounddevice as sd
+        except Exception as exc:
+            self.failed.emit(f"Bibliothèque audio indisponible : {exc}. Réinstallez les dépendances de JARVIS.")
+            return
+
+        try:
             from openwakeword.model import Model
-
-            device_index, device_info = self._select_device(sd)
-            device_name = str(device_info.get("name", "Microphone inconnu"))
-            self.status.emit(f"Microphone sélectionné : {device_name}")
-
             model = Model(
                 wakeword_models=[self.model_name],
                 inference_framework="onnx",
             )
+        except Exception as exc:
+            self.failed.emit(f"Initialisation du détecteur « Hey JARVIS » impossible : {exc}")
+            return
+
+        try:
+            if not self._running or self.isInterruptionRequested():
+                return
+            device_index, device_info = self._select_device(sd)
+            device_name = str(device_info.get("name", "Microphone inconnu"))
+            self.status.emit(f"Microphone sélectionné : {device_name}")
+
             stream = None
             source_rate = None
             channels = None
@@ -170,6 +181,10 @@ class WakeWordWorker(QThread):
                         latency="high",
                     )
                     candidate.start()
+                    if not self._running or self.isInterruptionRequested():
+                        candidate.stop()
+                        candidate.close()
+                        return
                     stream = candidate
                     source_rate = int(options["samplerate"])
                     channels = int(options["channels"])
