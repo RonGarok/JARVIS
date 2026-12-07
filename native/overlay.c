@@ -15,20 +15,46 @@
 #define ANIM_TIMER 1
 #define POLL_TIMER 2
 #define ANIM_MS 16
-#define POLL_MS 500
-#define BOOT_STEP_MS 480
-#define BOOT_DURATION_MS 3900
-#define SCALE 3
-#define ORB_SIZE 144
+#define POLL_MS 350
+#define SCALE 4
+#define ORB_SIZE 196
+#define BOOT_WIDTH 920
+#define BOOT_HEIGHT 440
+#define BOOT_MAX_LINES 10
 
-static HWND g_hwnd;
+typedef struct {
+    wchar_t text[160];
+    BOOL warning;
+} BootLine;
+
 static SOCKET g_socket = INVALID_SOCKET;
 static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE;
-static BOOL g_mic_enabled = TRUE;
+static BOOL g_mic_enabled = FALSE, g_bridge_seen = FALSE;
 static POINT g_drag_offset = {0,0}, g_drag_start = {0,0};
 static int g_boot_lines = 0;
+static BootLine g_log[BOOT_MAX_LINES];
 static COLORREF g_state_color = RGB(65,190,225);
 static DWORD g_started;
+static char g_last_backend[96] = "";
+
+static DWORD WINAPI ToneThread(LPVOID arg) {
+    Beep((DWORD)(ULONG_PTR)arg, 32);
+    return 0;
+}
+
+static void PlaySoftTone(BOOL ready) {
+    HANDLE thread = CreateThread(NULL, 0, ToneThread,
+        (LPVOID)(ULONG_PTR)(ready ? 980 : 680), 0, NULL);
+    if (thread) CloseHandle(thread);
+}
+
+static void AddBootLine(const wchar_t *text, BOOL warning) {
+    if (!g_boot || g_boot_lines >= BOOT_MAX_LINES) return;
+    wcsncpy_s(g_log[g_boot_lines].text, 160, text, _TRUNCATE);
+    g_log[g_boot_lines].warning = warning;
+    ++g_boot_lines;
+    PlaySoftTone(!warning && g_boot_lines >= 6);
+}
 
 static BOOL ConnectBackend(void) {
     if (g_socket != INVALID_SOCKET) return TRUE;
@@ -62,6 +88,7 @@ static BOOL ConnectBackend(void) {
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
     g_socket = s;
+    AddBootLine(L"> connect(127.0.0.1:47831)  [OK]", FALSE);
     return TRUE;
 }
 
@@ -82,14 +109,34 @@ static void PollBackend(void) {
     }
     b[n] = 0;
 
-    if (!strncmp(b, "listening", 9)) g_state_color = RGB(72,220,245);
-    else if (!strncmp(b, "processing", 10) || !strncmp(b, "thinking", 8)) g_state_color = RGB(255,190,105);
-    else if (!strncmp(b, "speaking", 8)) g_state_color = RGB(105,235,165);
-    else if (!strncmp(b, "error", 5)) g_state_color = RGB(255,100,115);
+    char *sep = strchr(b, '|');
+    if (sep) {
+        *sep = 0;
+        g_mic_enabled = (sep[1] == '1');
+    }
+
+    if (!strcmp(b, "listening")) g_state_color = RGB(72,220,245);
+    else if (!strcmp(b, "processing") || !strcmp(b, "thinking")) g_state_color = RGB(255,190,105);
+    else if (!strcmp(b, "speaking")) g_state_color = RGB(105,235,165);
+    else if (!strcmp(b, "error")) g_state_color = RGB(255,100,115);
     else g_state_color = g_mic_enabled ? RGB(65,190,225) : RGB(115,130,145);
 
-    char *m = strchr(b, '|');
-    if (m) g_mic_enabled = (m[1] == '1');
+    char snapshot[96];
+    snprintf(snapshot, sizeof(snapshot), "state=%s  mic=%s", b,
+        g_mic_enabled ? "ON" : "OFF");
+    if (strcmp(snapshot, g_last_backend) != 0) {
+        strncpy_s(g_last_backend, sizeof(g_last_backend), snapshot, _TRUNCATE);
+        if (!g_bridge_seen) {
+            g_bridge_seen = TRUE;
+            wchar_t line[160];
+            swprintf_s(line, 160, L"> GET /status -> %S  [OK]", snapshot);
+            AddBootLine(line, FALSE);
+        } else if (g_boot && g_boot_lines < BOOT_MAX_LINES) {
+            wchar_t line[160];
+            swprintf_s(line, 160, L"> status changed -> %S", snapshot);
+            AddBootLine(line, FALSE);
+        }
+    }
 }
 
 static void SendToggle(void) {
@@ -100,31 +147,20 @@ static void SendToggle(void) {
     }
 }
 
-/* Very short system-generated tones; kept off the UI thread. */
-static DWORD WINAPI ToneThread(LPVOID arg) {
-    DWORD frequency = (DWORD)(ULONG_PTR)arg;
-    Beep(frequency, 38);
-    return 0;
-}
-
-static void PlaySoftTone(BOOL ready) {
-    HANDLE thread = CreateThread(NULL, 0, ToneThread,
-        (LPVOID)(ULONG_PTR)(ready ? 1040 : 720), 0, NULL);
-    if (thread) CloseHandle(thread);
-}
-
 static COLORREF ScaleColor(COLORREF c, float k) {
     int r = (int)(GetRValue(c) * k);
     int g = (int)(GetGValue(c) * k);
     int b = (int)(GetBValue(c) * k);
-    if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
     return RGB(r, g, b);
 }
 
 static void DrawArc(HDC dc, int cx, int cy, int radius, float start, float sweep,
                     COLORREF color, int thickness) {
-    POINT pts[72];
-    int count = 56;
+    POINT pts[193];
+    const int count = 192;
     for (int i = 0; i <= count; ++i) {
         float a = (start + sweep * ((float)i / (float)count)) * 0.01745329252f;
         pts[i].x = cx + (int)(cosf(a) * radius);
@@ -141,27 +177,29 @@ static void DrawOrb(HDC dc, int w, int h) {
     const int u = SCALE;
     const int cx = w / 2, cy = h / 2;
     float t = (float)GetTickCount() * 0.001f;
-    float breathe = 0.5f + 0.5f * sinf(t * 1.65f);
-    float pulse = 0.92f + 0.08f * breathe;
+    float breathe = 0.5f + 0.5f * sinf(t * 1.35f);
+    float pulse = 0.90f + 0.10f * breathe;
     COLORREF glow = g_state_color;
 
-    /* Fine circular outlines, with rotating open arcs rather than square UI blocks. */
-    HPEN ring = CreatePen(PS_SOLID, 1, ScaleColor(glow, 0.32f + 0.12f * breathe));
+    /* Several fine circular traces, drawn at 4x resolution and alpha-composited. */
+    HPEN ring = CreatePen(PS_SOLID, 1*u, ScaleColor(glow, 0.22f + 0.12f * breathe));
     HGDIOBJ oldPen = SelectObject(dc, ring);
     HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-    Ellipse(dc, cx - 48*u, cy - 48*u, cx + 48*u, cy + 48*u);
+    Ellipse(dc, cx - 76*u, cy - 76*u, cx + 76*u, cy + 76*u);
+    Ellipse(dc, cx - 57*u, cy - 57*u, cx + 57*u, cy + 57*u);
     Ellipse(dc, cx - 34*u, cy - 34*u, cx + 34*u, cy + 34*u);
     SelectObject(dc, oldPen);
     SelectObject(dc, oldBrush);
     DeleteObject(ring);
 
-    DrawArc(dc, cx, cy, 55*u, t * 38.0f, 104.0f, ScaleColor(glow, 0.95f), 2*u);
-    DrawArc(dc, cx, cy, 55*u, -t * 27.0f + 155.0f, 62.0f, ScaleColor(glow, 0.65f), 2*u);
-    DrawArc(dc, cx, cy, 42*u, t * 52.0f + 35.0f, 78.0f, ScaleColor(glow, 0.82f), 2*u);
+    DrawArc(dc, cx, cy, 70*u, t * 31.0f, 112.0f, ScaleColor(glow, 0.98f), 2*u);
+    DrawArc(dc, cx, cy, 70*u, -t * 23.0f + 152.0f, 68.0f, ScaleColor(glow, 0.66f), 2*u);
+    DrawArc(dc, cx, cy, 47*u, t * 44.0f + 25.0f, 82.0f, ScaleColor(glow, 0.82f), 2*u);
+    DrawArc(dc, cx, cy, 83*u, -t * 13.0f + 208.0f, 34.0f, ScaleColor(glow, 0.40f), 1*u);
 
-    int core = (int)(10.0f * pulse * u);
-    HBRUSH coreBrush = CreateSolidBrush(ScaleColor(glow, 0.18f + 0.12f * breathe));
-    HPEN corePen = CreatePen(PS_SOLID, 1, ScaleColor(glow, 0.85f));
+    int core = (int)(13.0f * pulse * u);
+    HBRUSH coreBrush = CreateSolidBrush(ScaleColor(glow, 0.24f + 0.13f * breathe));
+    HPEN corePen = CreatePen(PS_SOLID, 1*u, ScaleColor(glow, 0.96f));
     HGDIOBJ op = SelectObject(dc, corePen);
     HGDIOBJ ob = SelectObject(dc, coreBrush);
     Ellipse(dc, cx - core, cy - core, cx + core, cy + core);
@@ -170,13 +208,12 @@ static void DrawOrb(HDC dc, int w, int h) {
     DeleteObject(corePen);
     DeleteObject(coreBrush);
 
-    /* Small circular satellites; no square particles. */
     for (int i = 0; i < 3; ++i) {
-        float a = t * (i == 1 ? -0.42f : 0.31f) + i * 2.0943951f;
-        int x = cx + (int)(cosf(a) * 55.0f * u);
-        int y = cy + (int)(sinf(a) * 55.0f * u);
+        float a = t * (i == 1 ? -0.34f : 0.26f) + i * 2.0943951f;
+        int x = cx + (int)(cosf(a) * 70.0f * u);
+        int y = cy + (int)(sinf(a) * 70.0f * u);
         int r = (i == 0) ? 2*u : 1*u;
-        HBRUSH dot = CreateSolidBrush(ScaleColor(glow, 0.8f));
+        HBRUSH dot = CreateSolidBrush(ScaleColor(glow, 0.95f));
         HGDIOBJ od = SelectObject(dc, dot);
         Ellipse(dc, x-r, y-r, x+r+1, y+r+1);
         SelectObject(dc, od);
@@ -184,86 +221,131 @@ static void DrawOrb(HDC dc, int w, int h) {
     }
 }
 
-static void DrawBoot(HDC dc, int w, int h) {
-    static const wchar_t *lines[] = {
-        L"Initialisation du noyau",
-        L"Chargement des modules vocaux",
-        L"Detection du mot de reveil",
-        L"Connexion aux services IA",
-        L"Preparation de la synthese vocale",
-        L"Initialisation du microphone",
-        L"J.A.R.V.I.S. est pret"
-    };
-
-    HFONT title = CreateFontW(-22 * SCALE, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE,
+static void DrawBoot(HDC dc) {
+    HFONT title = CreateFontW(-32*SCALE, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Light");
-    HFONT body = CreateFontW(-13 * SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    HFONT subtitle = CreateFontW(-13*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HFONT mono = CreateFontW(-17*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+        FIXED_PITCH | FF_MODERN, L"Cascadia Mono");
 
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ old = SelectObject(dc, title);
-    SetTextColor(dc, RGB(110,225,245));
-    TextOutW(dc, 28*SCALE, 22*SCALE, L"J.A.R.V.I.S.", 12);
-    SelectObject(dc, body);
-    SetTextColor(dc, RGB(105,145,160));
-    TextOutW(dc, 30*SCALE, 54*SCALE, L"PERSONAL ASSISTANT  /  STARTUP", 31);
+    SetTextColor(dc, RGB(125,230,248));
+    TextOutW(dc, 54*SCALE, 38*SCALE, L"J.A.R.V.I.S.", 12);
 
-    for (int i = 0; i < g_boot_lines && i < 7; ++i) {
-        int y = (91 + i * 21) * SCALE;
-        float k = (i == g_boot_lines - 1) ? 1.0f : 0.78f;
-        COLORREF c = (i == 6) ? RGB(125,240,180) : ScaleColor(RGB(145,195,210), k);
-        HBRUSH dot = CreateSolidBrush(i == 6 ? RGB(125,240,180) : RGB(75,195,220));
-        HGDIOBJ od = SelectObject(dc, dot);
-        Ellipse(dc, 31*SCALE, y + 5*SCALE, 35*SCALE, y + 9*SCALE);
-        SelectObject(dc, od);
-        DeleteObject(dot);
-        SetTextColor(dc, c);
-        TextOutW(dc, 45*SCALE, y, lines[i], (int)wcslen(lines[i]));
+    SelectObject(dc, subtitle);
+    SetTextColor(dc, RGB(130,165,180));
+    TextOutW(dc, 57*SCALE, 88*SCALE,
+        L"NATIVE RUNTIME  /  INITIALISATION EN COURS", 43);
+
+    SelectObject(dc, mono);
+    for (int i = 0; i < g_boot_lines; ++i) {
+        int y = (145 + i * 27) * SCALE;
+        SetTextColor(dc, g_log[i].warning ? RGB(255,170,105) : RGB(155,215,225));
+        TextOutW(dc, 58*SCALE, y, g_log[i].text, (int)wcslen(g_log[i].text));
     }
 
     SelectObject(dc, old);
     DeleteObject(title);
-    DeleteObject(body);
+    DeleteObject(subtitle);
+    DeleteObject(mono);
+}
+
+/* Supersample into a 32-bit DIB, then downsample while preserving per-pixel alpha.
+   This avoids the dark rectangular halo caused by color-key StretchBlt. */
+static HBITMAP CreateDib(int width, int height, void **bits) {
+    BITMAPINFO bmi;
+    ZeroMemory(&bmi, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = width;
+    bmi.bmiHeader.biHeight = -height;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    return CreateDIBSection(NULL, &bmi, DIB_RGB_COLORS, bits, NULL, 0);
+}
+
+static void RenderLayered(HWND hwnd) {
+    RECT wr;
+    GetWindowRect(hwnd, &wr);
+    int w = wr.right - wr.left, h = wr.bottom - wr.top;
+    if (w <= 0 || h <= 0) return;
+
+    void *hiBits = NULL, *outBits = NULL;
+    HBITMAP hiBmp = CreateDib(w*SCALE, h*SCALE, &hiBits);
+    HBITMAP outBmp = CreateDib(w, h, &outBits);
+    if (!hiBmp || !outBmp || !hiBits || !outBits) {
+        if (hiBmp) DeleteObject(hiBmp);
+        if (outBmp) DeleteObject(outBmp);
+        return;
+    }
+
+    HDC hiDC = CreateCompatibleDC(NULL);
+    HDC outDC = CreateCompatibleDC(NULL);
+    HGDIOBJ oldHi = SelectObject(hiDC, hiBmp);
+    HGDIOBJ oldOut = SelectObject(outDC, outBmp);
+
+    RECT full = {0, 0, w*SCALE, h*SCALE};
+    HBRUSH black = CreateSolidBrush(RGB(0,0,0));
+    FillRect(hiDC, &full, black);
+    DeleteObject(black);
+
+    if (g_boot) DrawBoot(hiDC);
+    else DrawOrb(hiDC, w*SCALE, h*SCALE);
+
+    unsigned char *src = (unsigned char*)hiBits;
+    unsigned char *dst = (unsigned char*)outBits;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            unsigned int sb=0, sg=0, sr=0, sa=0;
+            for (int yy = 0; yy < SCALE; ++yy) {
+                for (int xx = 0; xx < SCALE; ++xx) {
+                    size_t p = ((size_t)(y*SCALE+yy)*(size_t)(w*SCALE)+(size_t)(x*SCALE+xx))*4;
+                    unsigned int b=src[p], g=src[p+1], r=src[p+2];
+                    sb += b; sg += g; sr += r;
+                    sa += (r > g ? (r > b ? r : b) : (g > b ? g : b));
+                }
+            }
+            size_t q = ((size_t)y*(size_t)w+(size_t)x)*4;
+            dst[q]   = (unsigned char)(sb/(SCALE*SCALE));
+            dst[q+1] = (unsigned char)(sg/(SCALE*SCALE));
+            dst[q+2] = (unsigned char)(sr/(SCALE*SCALE));
+            dst[q+3] = (unsigned char)(sa/(SCALE*SCALE));
+        }
+    }
+
+    POINT dstPos = {wr.left, wr.top}, srcPos = {0,0};
+    SIZE size = {w,h};
+    BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    HDC screen = GetDC(NULL);
+    UpdateLayeredWindow(hwnd, screen, &dstPos, &size, outDC, &srcPos, 0, &blend, ULW_ALPHA);
+    ReleaseDC(NULL, screen);
+
+    SelectObject(hiDC, oldHi);
+    SelectObject(outDC, oldOut);
+    DeleteDC(hiDC);
+    DeleteDC(outDC);
+    DeleteObject(hiBmp);
+    DeleteObject(outBmp);
 }
 
 static void Paint(HWND hwnd) {
     PAINTSTRUCT ps;
-    HDC target = BeginPaint(hwnd, &ps);
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0) { EndPaint(hwnd, &ps); return; }
-
-    /* Render at 3x resolution, then downsample for smooth circular edges. */
-    HDC mem = CreateCompatibleDC(target);
-    HBITMAP bmp = CreateCompatibleBitmap(target, w * SCALE, h * SCALE);
-    HGDIOBJ oldBmp = SelectObject(mem, bmp);
-    RECT big = {0, 0, w*SCALE, h*SCALE};
-    HBRUSH key = CreateSolidBrush(RGB(1,1,1));
-    FillRect(mem, &big, key);
-    DeleteObject(key);
-
-    if (g_boot) DrawBoot(mem, w, h);
-    else DrawOrb(mem, w*SCALE, h*SCALE);
-
-    SetStretchBltMode(target, HALFTONE);
-    SetBrushOrgEx(target, 0, 0, NULL);
-    StretchBlt(target, 0, 0, w, h, mem, 0, 0, w*SCALE, h*SCALE, SRCCOPY);
-
-    SelectObject(mem, oldBmp);
-    DeleteObject(bmp);
-    DeleteDC(mem);
+    BeginPaint(hwnd, &ps);
     EndPaint(hwnd, &ps);
+    RenderLayered(hwnd);
 }
 
 static void FinishBoot(HWND h) {
     g_boot = FALSE;
-    int x = GetSystemMetrics(SM_CXSCREEN) - ORB_SIZE - 30;
-    int y = GetSystemMetrics(SM_CYSCREEN) - ORB_SIZE - 85;
+    int x = GetSystemMetrics(SM_CXSCREEN) - ORB_SIZE - 36;
+    int y = GetSystemMetrics(SM_CYSCREEN) - ORB_SIZE - 92;
     SetWindowPos(h, HWND_TOPMOST, x, y, ORB_SIZE, ORB_SIZE, SWP_NOACTIVATE);
-    InvalidateRect(h, NULL, TRUE);
+    InvalidateRect(h, NULL, FALSE);
 }
 
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -271,29 +353,21 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_PAINT:
         Paint(h);
         return 0;
-
     case WM_ERASEBKGND:
         return 1;
-
     case WM_TIMER:
         if (w == ANIM_TIMER) {
-            if (g_boot) {
-                DWORD elapsed = GetTickCount() - g_started;
-                int wanted = (int)(elapsed / BOOT_STEP_MS);
-                if (wanted > 7) wanted = 7;
-                if (wanted > g_boot_lines) {
-                    g_boot_lines = wanted;
-                    PlaySoftTone(g_boot_lines == 7);
-                }
-                if (elapsed >= BOOT_DURATION_MS) FinishBoot(h);
+            if (!g_boot) InvalidateRect(h, NULL, FALSE);
+            else if (GetTickCount() - g_started >= 9000 && !g_bridge_seen) {
+                AddBootLine(L"> TCP bridge unavailable  [WARN]", TRUE);
+                FinishBoot(h);
+            } else if (g_bridge_seen && GetTickCount() - g_started >= 4200) {
+                FinishBoot(h);
             }
-            InvalidateRect(h, NULL, FALSE);
-        } else if (w == POLL_TIMER && !g_boot) {
+        } else if (w == POLL_TIMER) {
             PollBackend();
-            InvalidateRect(h, NULL, FALSE);
         }
         return 0;
-
     case WM_LBUTTONDOWN:
         if (!g_boot) {
             g_drag = TRUE;
@@ -304,18 +378,16 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             GetCursorPos(&g_drag_start);
         }
         return 0;
-
     case WM_MOUSEMOVE:
         if (g_drag && (w & MK_LBUTTON)) {
             POINT p;
             GetCursorPos(&p);
-            if (abs(p.x - g_drag_start.x) > 4 || abs(p.y - g_drag_start.y) > 4)
+            if (abs(p.x-g_drag_start.x) > 4 || abs(p.y-g_drag_start.y) > 4)
                 g_drag_moved = TRUE;
-            SetWindowPos(h, HWND_TOPMOST, p.x - g_drag_offset.x, p.y - g_drag_offset.y,
+            SetWindowPos(h, HWND_TOPMOST, p.x-g_drag_offset.x, p.y-g_drag_offset.y,
                 ORB_SIZE, ORB_SIZE, SWP_NOACTIVATE);
         }
         return 0;
-
     case WM_LBUTTONUP:
         if (g_drag) {
             g_drag = FALSE;
@@ -323,7 +395,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!g_drag_moved) SendToggle();
         }
         return 0;
-
     case WM_DESTROY:
         if (g_socket != INVALID_SOCKET) closesocket(g_socket);
         KillTimer(h, ANIM_TIMER);
@@ -339,6 +410,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2,2), &wd)) return 1;
     g_started = GetTickCount();
+    AddBootLine(L"> WSAStartup(MAKEWORD(2,2))  [OK]", FALSE);
 
     WNDCLASSEXW wc = {0};
     wc.cbSize = sizeof(wc);
@@ -348,18 +420,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wc.hCursor = LoadCursor(NULL, IDC_HAND);
     if (!RegisterClassExW(&wc)) return 2;
 
-    int w = 640, h = 260;
     HWND win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         wc.lpszClassName, L"J.A.R.V.I.S.", WS_POPUP,
-        (GetSystemMetrics(SM_CXSCREEN)-w)/2,
-        (GetSystemMetrics(SM_CYSCREEN)-h)/2,
-        w, h, NULL, NULL, inst, NULL);
+        (GetSystemMetrics(SM_CXSCREEN)-BOOT_WIDTH)/2,
+        (GetSystemMetrics(SM_CYSCREEN)-BOOT_HEIGHT)/2,
+        BOOT_WIDTH, BOOT_HEIGHT, NULL, NULL, inst, NULL);
     if (!win) return 3;
+    AddBootLine(L"> CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST)  [OK]", FALSE);
 
-    SetLayeredWindowAttributes(win, RGB(1,1,1), 0, LWA_COLORKEY);
     ShowWindow(win, SW_SHOWNOACTIVATE);
     SetTimer(win, ANIM_TIMER, ANIM_MS, NULL);
     SetTimer(win, POLL_TIMER, POLL_MS, NULL);
+    AddBootLine(L"> SetTimer(ANIM_TIMER, 16 ms)  [OK]", FALSE);
+    InvalidateRect(win, NULL, FALSE);
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
