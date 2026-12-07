@@ -279,7 +279,7 @@ static void DrawBoot(HDC dc, int w, int h) {
     DeleteObject(mono);
 }
 
-/* Supersample into a 32-bit DIB, then downsample while preserving per-pixel alpha.
+/* Render into a 2x 32-bit DIB, then downsample while preserving per-pixel alpha.
    This avoids the dark rectangular halo caused by color-key StretchBlt. */
 static HBITMAP CreateDib(int width, int height, void **bits) {
     BITMAPINFO bmi;
