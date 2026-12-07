@@ -16,10 +16,17 @@ class WakeWordWorker(QThread):
         self.model_name = model_name
         self.threshold = threshold
         self._running = True
+        self._paused = False
 
     def stop(self):
         self._running = False
         self.requestInterruption()
+
+    def pause(self):
+        self._paused = True
+
+    def resume(self):
+        self._paused = False
 
     def run(self):
         try:
@@ -39,6 +46,10 @@ class WakeWordWorker(QThread):
                 blocksize=1280,
             ) as stream:
                 while self._running and not self.isInterruptionRequested():
+                    if self._paused:
+                        time.sleep(0.1)
+                        continue
+
                     chunk, _ = stream.read(1280)
                     samples = np.frombuffer(chunk, dtype=np.int16)
                     scores = model.predict(samples)
@@ -63,7 +74,7 @@ class WakeWordWorker(QThread):
 
                     if captured and self._running:
                         self.utterance_ready.emit(b"".join(captured))
-                    time.sleep(0.7)
+                        self._paused = True
         except Exception as exc:
             self.failed.emit(
                 "Microphone / wake word indisponible : "
