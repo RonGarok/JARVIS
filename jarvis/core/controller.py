@@ -21,6 +21,7 @@ class AssistantController(QObject):
     transcriptChanged = Signal()
     responseChanged = Signal()
     listeningChanged = Signal()
+    microphoneEnabledChanged = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -29,6 +30,7 @@ class AssistantController(QObject):
         self._transcript = ""
         self._response = ""
         self._listening = False
+        self._microphone_enabled = False
         self._wake_worker = None
         self._transcription_worker = None
         self._tts_worker = None
@@ -60,6 +62,10 @@ class AssistantController(QObject):
     def listening(self):
         return self._listening
 
+    @Property(bool, notify=microphoneEnabledChanged)
+    def microphoneEnabled(self):
+        return self._microphone_enabled
+
     def _set_status(self, value: str):
         if self._status != value:
             self._status = value
@@ -75,10 +81,18 @@ class AssistantController(QObject):
             self._listening = value
             self.listeningChanged.emit()
 
+    def _set_microphone_enabled(self, value: bool):
+        if self._microphone_enabled != value:
+            self._microphone_enabled = value
+            self.microphoneEnabledChanged.emit()
+
     @Slot()
     def start_voice_engine(self):
+        if self._wake_worker and self._wake_worker.isRunning():
+            return
         self._set_state("standby")
         self._set_status("Démarrage du système vocal…")
+        self._set_microphone_enabled(True)
         self._wake_worker = WakeWordWorker(
             WAKEWORD_MODEL,
             WAKEWORD_THRESHOLD,
@@ -87,8 +101,21 @@ class AssistantController(QObject):
         self._wake_worker.status.connect(self._set_status)
         self._wake_worker.activated.connect(self._on_activation)
         self._wake_worker.utterance_ready.connect(self._on_utterance)
-        self._wake_worker.failed.connect(self._on_audio_error)
+        self._wake_worker.failed.connect(self._on_wakeword_error)
         self._wake_worker.start()
+
+    @Slot()
+    def toggleMicrophone(self):
+        if self._microphone_enabled:
+            if self._wake_worker and self._wake_worker.isRunning():
+                self._wake_worker.stop()
+                self._wake_worker.wait(2000)
+            self._set_microphone_enabled(False)
+            self._set_listening(False)
+            self._set_state("standby")
+            self._set_status("Microphone désactivé.")
+        else:
+            self.start_voice_engine()
 
     @Slot()
     def _on_activation(self):
@@ -149,14 +176,22 @@ class AssistantController(QObject):
     @Slot()
     def _on_playback_state(self, state):
         if state == QMediaPlayer.PlaybackState.StoppedState:
-            if self._wake_worker:
+            if self._wake_worker and self._microphone_enabled:
                 self._wake_worker.resume()
             self._set_state("standby")
-            self._set_status('En veille — dites « Hey JARVIS »')
+            if self._microphone_enabled:
+                self._set_status('En veille — dites « Hey JARVIS »')
+
+    @Slot(str)
+    def _on_wakeword_error(self, message: str):
+        self._set_microphone_enabled(False)
+        self._set_listening(False)
+        self._set_state("error")
+        self._set_status(message)
 
     @Slot(str)
     def _on_audio_error(self, message: str):
-        if self._wake_worker:
+        if self._wake_worker and self._microphone_enabled:
             self._wake_worker.resume()
         self._set_listening(False)
         self._set_state("error")
@@ -164,7 +199,7 @@ class AssistantController(QObject):
 
     @Slot(str)
     def _on_tts_error(self, message: str):
-        if self._wake_worker:
+        if self._wake_worker and self._microphone_enabled:
             self._wake_worker.resume()
         self._set_state("standby")
         self._set_status(message)
@@ -174,4 +209,5 @@ class AssistantController(QObject):
         if self._wake_worker and self._wake_worker.isRunning():
             self._wake_worker.stop()
             self._wake_worker.wait(2000)
+        self._set_microphone_enabled(False)
         self._player.stop()
