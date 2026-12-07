@@ -1,18 +1,12 @@
-"""Qt controller joining the UI, wake-word, transcription and speech output."""
-from datetime import datetime
-
+"""Qt controller joining the UI, voice pipeline and conversational AI."""
 from PySide6.QtCore import QObject, Property, QTimer, Signal, Slot, QUrl
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
+from jarvis.ai.chat import ChatWorker
 from jarvis.audio.transcription import TranscriptionWorker
 from jarvis.audio.tts import SpeechSynthesisWorker
 from jarvis.audio.wakeword import WakeWordWorker
-from jarvis.config import (
-    OPENAI_API_KEY,
-    TTS_VOICE,
-    WAKEWORD_MODEL,
-    WAKEWORD_THRESHOLD,
-)
+from jarvis.config import TTS_VOICE, WAKEWORD_MODEL, WAKEWORD_THRESHOLD
 
 
 class AssistantController(QObject):
@@ -31,8 +25,10 @@ class AssistantController(QObject):
         self._response = ""
         self._listening = False
         self._microphone_enabled = False
+        self._conversation = []
         self._wake_worker = None
         self._transcription_worker = None
+        self._chat_worker = None
         self._tts_worker = None
 
         self._audio_output = QAudioOutput(self)
@@ -94,9 +90,7 @@ class AssistantController(QObject):
         self._set_status("Démarrage du système vocal…")
         self._set_microphone_enabled(True)
         self._wake_worker = WakeWordWorker(
-            WAKEWORD_MODEL,
-            WAKEWORD_THRESHOLD,
-            self,
+            WAKEWORD_MODEL, WAKEWORD_THRESHOLD, self
         )
         self._wake_worker.status.connect(self._set_status)
         self._wake_worker.activated.connect(self._on_activation)
@@ -127,10 +121,8 @@ class AssistantController(QObject):
     def _on_utterance(self, audio: bytes):
         self._set_state("processing")
         self._set_listening(False)
-        self._set_status("Transcription de votre commande…")
-        self._transcription_worker = TranscriptionWorker(
-            audio, OPENAI_API_KEY, self
-        )
+        self._set_status("Transcription avec Fish Audio…")
+        self._transcription_worker = TranscriptionWorker(audio, self)
         self._transcription_worker.completed.connect(self._on_transcription)
         self._transcription_worker.failed.connect(self._on_audio_error)
         self._transcription_worker.start()
@@ -139,28 +131,24 @@ class AssistantController(QObject):
     def _on_transcription(self, text: str):
         self._transcript = text
         self.transcriptChanged.emit()
-        self._response = self._make_v02_response(text)
+        self._conversation.append({"role": "user", "content": text})
+        self._conversation = self._conversation[-20:]
+        self._set_state("thinking")
+        self._set_status("JARVIS réfléchit avec ERNIE…")
+        self._chat_worker = ChatWorker(self._conversation.copy(), self)
+        self._chat_worker.completed.connect(self._on_chat_response)
+        self._chat_worker.failed.connect(self._on_chat_error)
+        self._chat_worker.start()
+
+    @Slot(str)
+    def _on_chat_response(self, answer: str):
+        self._conversation.append({"role": "assistant", "content": answer})
+        self._conversation = self._conversation[-20:]
+        self._response = answer
         self.responseChanged.emit()
         self._set_state("speaking")
         self._set_status("Préparation de la réponse vocale…")
-        self._speak(self._response)
-
-    def _make_v02_response(self, text: str) -> str:
-        normalized = text.lower().strip()
-        if any(word in normalized for word in ("bonjour", "salut", "bonsoir")):
-            return "Bonjour. JARVIS est opérationnel. Je vous écoute."
-        if "heure" in normalized:
-            return f"Il est {datetime.now().strftime('%H heures %M')}."
-        if "qui es-tu" in normalized or "qui êtes-vous" in normalized:
-            return (
-                "Je suis JARVIS, votre assistant personnel. "
-                "Mon moteur conversationnel complet arrive dans la prochaine version."
-            )
-        return (
-            f"J'ai bien reçu votre demande : {text}. "
-            "La reconnaissance vocale fonctionne. "
-            "Mon intelligence conversationnelle complète sera intégrée en version 0.3."
-        )
+        self._speak(answer)
 
     def _speak(self, text: str):
         self._tts_worker = SpeechSynthesisWorker(text, TTS_VOICE, self)
@@ -173,10 +161,13 @@ class AssistantController(QObject):
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.play()
 
+    def _resume_microphone(self):
+        if self._wake_worker and self._microphone_enabled:
+            self._wake_worker.resume()
+
     def _on_playback_state(self, state):
         if state == QMediaPlayer.PlaybackState.StoppedState:
-            if self._wake_worker and self._microphone_enabled:
-                self._wake_worker.resume()
+            self._resume_microphone()
             self._set_state("standby")
             if self._microphone_enabled:
                 self._set_status('En veille — dites « Hey JARVIS »')
@@ -190,16 +181,22 @@ class AssistantController(QObject):
 
     @Slot(str)
     def _on_audio_error(self, message: str):
-        if self._wake_worker and self._microphone_enabled:
-            self._wake_worker.resume()
+        self._resume_microphone()
         self._set_listening(False)
         self._set_state("error")
         self._set_status(message)
 
     @Slot(str)
+    def _on_chat_error(self, message: str):
+        if self._conversation and self._conversation[-1]["role"] == "user":
+            self._conversation.pop()
+        self._resume_microphone()
+        self._set_state("error")
+        self._set_status(message)
+
+    @Slot(str)
     def _on_tts_error(self, message: str):
-        if self._wake_worker and self._microphone_enabled:
-            self._wake_worker.resume()
+        self._resume_microphone()
         self._set_state("standby")
         self._set_status(message)
 
