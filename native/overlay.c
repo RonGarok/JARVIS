@@ -214,11 +214,11 @@ static void PollBackend(void) {
         if (!g_bridge_seen) {
             g_bridge_seen = TRUE;
             wchar_t line[160];
-            swprintf_s(line, 160, L"> Communication avec le moteur vocal établie", snapshot);
+            swprintf_s(line, 160, L"> Communication avec le moteur vocal établie");
             AddBootLine(line, FALSE);
         } else if (g_boot && g_boot_lines < BOOT_MAX_LINES) {
             wchar_t line[160];
-            swprintf_s(line, 160, L"> État de JARVIS actualisé", snapshot);
+            swprintf_s(line, 160, L"> État de JARVIS actualisé");
             AddBootLine(line, FALSE);
         }
     }
@@ -583,7 +583,7 @@ static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     case WM_CTLCOLORSTATIC: {
-        HDC dc = (HDC)wParam;
+        HDC dc = (HDC)w;
         SetTextColor(dc, RGB(190,210,220));
         SetBkMode(dc, TRANSPARENT);
         return (LRESULT)g_panel_brush;
