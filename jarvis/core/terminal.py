@@ -1,5 +1,4 @@
 """Local PowerShell command runner for the native JARVIS console."""
-import re
 import subprocess
 import sys
 
