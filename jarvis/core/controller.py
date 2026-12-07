@@ -17,6 +17,7 @@ class AssistantController(QObject):
     responseChanged = Signal()
     listeningChanged = Signal()
     microphoneEnabledChanged = Signal()
+    bootLog = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,7 +31,9 @@ class AssistantController(QObject):
         self._wake_worker = None
         self._transcription_worker = None
         self._chat_worker = None
+        self._startup_worker = None
         self._tts_worker = None
+        self._startup_greeting_started = False
 
         self._audio_output = QAudioOutput(self)
         self._player = QMediaPlayer(self)
@@ -38,6 +41,7 @@ class AssistantController(QObject):
         self._player.playbackStateChanged.connect(self._on_playback_state)
 
         QTimer.singleShot(900, self.start_voice_engine)
+        QTimer.singleShot(1700, self.startup_greeting)
 
     @Property(str, notify=statusChanged)
     def status(self):
@@ -98,6 +102,42 @@ class AssistantController(QObject):
         self._wake_worker.start()
 
     @Slot()
+    def startup_greeting(self):
+        if self._startup_greeting_started:
+            return
+        self._startup_greeting_started = True
+        self._set_state("thinking")
+        self._set_status("Génération du message de bienvenue via OpenRouter…")
+        self.bootLog.emit("OpenRouter : génération du message de bienvenue")
+        self._startup_worker = ChatWorker([{
+            "role": "user",
+            "content": (
+                "Tu viens de démarrer sur le PC de ton utilisateur. "
+                "Rédige un message de bienvenue oral en français, naturel et bref "
+                "(deux phrases maximum). Présente-toi comme JARVIS, confirme que "
+                "le système vocal est lancé et propose ton aide. Ne prétends pas "
+                "que des tests matériels non réalisés ont réussi."
+            ),
+        }], self)
+        self._startup_worker.completed.connect(self._on_startup_greeting)
+        self._startup_worker.failed.connect(self._on_startup_greeting_failed)
+        self._startup_worker.start()
+
+    @Slot(str)
+    def _on_startup_greeting(self, answer: str):
+        self.bootLog.emit("Bienvenue : " + " ".join(answer.split())[:180])
+        self._deliver_response(answer)
+
+    @Slot(str)
+    def _on_startup_greeting_failed(self, error: str):
+        self.bootLog.emit("OpenRouter indisponible : message local de secours")
+        self._deliver_response(
+            "Bonjour. JARVIS est démarré. Le service OpenRouter n'est pas disponible "
+            "pour le moment, mais je peux tout de même répondre aux commandes locales."
+        )
+        self._set_status("Message de secours : " + error[:180])
+
+    @Slot()
     def toggleMicrophone(self):
         if self._microphone_enabled:
             if self._wake_worker and self._wake_worker.isRunning():
@@ -120,7 +160,7 @@ class AssistantController(QObject):
     def _on_utterance(self, audio: bytes):
         self._set_state("processing")
         self._set_listening(False)
-        self._set_status("Transcription avec Fish Audio…")
+        self._set_status("Transcription avec Fish Audio via OpenRouter…")
         self._transcription_worker = TranscriptionWorker(audio, self)
         self._transcription_worker.completed.connect(self._on_transcription)
         self._transcription_worker.failed.connect(self._on_audio_error)
@@ -130,6 +170,7 @@ class AssistantController(QObject):
     def _on_transcription(self, text: str):
         self._transcript = text
         self.transcriptChanged.emit()
+        self.bootLog.emit("Transcription : " + " ".join(text.split())[:190])
         self._conversation.append({"role": "user", "content": text})
         self._conversation = self._conversation[-20:]
 
@@ -141,7 +182,7 @@ class AssistantController(QObject):
             return
 
         self._set_state("thinking")
-        self._set_status("JARVIS réfléchit avec ERNIE…")
+        self._set_status("JARVIS réfléchit avec OpenRouter…")
         self._chat_worker = ChatWorker(self._conversation.copy(), self)
         self._chat_worker.completed.connect(self._on_chat_response)
         self._chat_worker.failed.connect(self._on_chat_error)
@@ -156,6 +197,8 @@ class AssistantController(QObject):
     def _deliver_response(self, answer: str):
         self._response = answer
         self.responseChanged.emit()
+        if self._wake_worker and self._wake_worker.isRunning():
+            self._wake_worker.pause()
         self._set_state("speaking")
         self._set_status("JARVIS vous répond…")
         self._speak(answer)
