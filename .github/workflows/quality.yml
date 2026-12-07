@@ -1,4 +1,4 @@
-name: Python syntax check
+name: Build and syntax checks
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  compile:
+  checks:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,3 +16,10 @@ jobs:
           python-version: "3.12"
       - name: Compile Python modules
         run: python -m compileall -q jarvis
+      - name: Configure MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build native Win32 overlay
+        shell: pwsh
+        run: ./native/build.ps1
