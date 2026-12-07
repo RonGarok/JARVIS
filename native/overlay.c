@@ -21,8 +21,8 @@
 #define BOOT_WIDTH 1060
 #define BOOT_HEIGHT 780
 #define BOOT_MAX_LINES 20
-#define PANEL_WIDTH 320
-#define PANEL_HEIGHT 390
+#define PANEL_WIDTH 300
+#define PANEL_HEIGHT 360
 
 typedef struct {
     wchar_t text[160];
@@ -475,14 +475,14 @@ static void DrawPanel(HWND h) {
     }
 
     const wchar_t *labels[] = {L"CPU", L"GPU", L"RAM", L"DISQUE", L"RÉSEAU ↓", L"RÉSEAU ↑"};
-    const int ys[] = {72, 104, 136, 168, 202, 224};
+    const int ys[] = {66, 94, 122, 150, 180, 201};
     for (int i = 0; i < 6; ++i) {
         SetTextColor(dc, RGB(185,205,215));
         TextOutW(dc, 14, ys[i], labels[i], (int)wcslen(labels[i]));
         SetTextColor(dc, RGB(110,220,238));
         TextOutW(dc, 100, ys[i], values[i], (int)wcslen(values[i]));
         if (i < 4) {
-            RECT bar = {174, ys[i]+3, 304, ys[i]+12};
+            RECT bar = {164, ys[i]+3, 286, ys[i]+12};
             HBRUSH bg = CreateSolidBrush(RGB(35,52,64));
             FillRect(dc, &bar, bg);
             DeleteObject(bg);
@@ -499,18 +499,18 @@ static void DrawPanel(HWND h) {
 
     SelectObject(dc, normal);
     SetTextColor(dc, RGB(135,165,180));
-    TextOutW(dc, 14, 254, L"JARVIS / DERNIÈRE ACTION", 24);
-    RECT actionRect = {14, 273, 306, 292};
+    TextOutW(dc, 14, 229, L"JARVIS / DERNIÈRE ACTION", 24);
+    RECT actionRect = {14, 247, 286, 265};
     SetTextColor(dc, RGB(110,220,238));
     DrawTextW(dc, g_shell_text, -1, &actionRect, DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
 
     SetTextColor(dc, RGB(135,165,180));
-    TextOutW(dc, 14, 302, L"ACTIVITÉ", 8);
+    TextOutW(dc, 14, 273, L"ACTIVITÉ", 8);
     SelectObject(dc, mono);
     SetTextColor(dc, RGB(165,195,205));
     int first = g_panel_log_count > 4 ? g_panel_log_count - 4 : 0;
     for (int i = first; i < g_panel_log_count; ++i) {
-        RECT line = {14, 322 + (i-first)*15, 306, 337 + (i-first)*15};
+        RECT line = {14, 291 + (i-first)*15, 286, 306 + (i-first)*15};
         DrawTextW(dc, g_panel_logs[i], -1, &line,
                   DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
