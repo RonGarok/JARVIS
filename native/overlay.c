@@ -4,6 +4,7 @@
 #include <ws2tcpip.h>
 #include <windowsx.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #pragma comment(lib, "Ws2_32.lib")
@@ -15,7 +16,8 @@
 static HWND g_hwnd;
 static SOCKET g_socket = INVALID_SOCKET;
 static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE, g_mic_enabled = TRUE;
-static POINT g_drag_offset = {0,0};
+static POINT g_drag_offset = {0,0}, g_drag_start = {0,0};
+static int g_boot_lines = 0;
 static COLORREF g_state_color = RGB(65,170,210);
 static DWORD g_started;
 
@@ -59,13 +61,13 @@ static void Paint(HWND hwnd) {
     if(g_boot){
         HBRUSH bg=CreateSolidBrush(RGB(3,9,16));FillRect(dc,&r,bg);DeleteObject(bg);
         Txt(dc,24,22,L"J.A.R.V.I.S.  /  SÉQUENCE DE DÉMARRAGE",RGB(95,220,245));
-        Txt(dc,24,58,L"[BOOT] Initialisation de J.A.R.V.I.S.",RGB(160,205,220));
-        Txt(dc,24,82,L"[OK] Chargement du noyau Python",RGB(160,205,220));
-        Txt(dc,24,106,L"[OK] Détecteur local Hey JARVIS",RGB(160,205,220));
-        Txt(dc,24,130,L"[NET] Connexion aux services IA",RGB(255,195,100));
-        Txt(dc,24,154,L"[OK] Synthèse vocale française",RGB(160,205,220));
-        Txt(dc,24,178,L"[SYS] Initialisation du microphone",RGB(160,205,220));
-        Txt(dc,24,218,L"[READY] Passage en mode discret",RGB(110,235,160));
+        if(g_boot_lines>=1)Txt(dc,24,58,L"[BOOT] Initialisation de J.A.R.V.I.S.",RGB(160,205,220));
+        if(g_boot_lines>=2)Txt(dc,24,82,L"[OK] Chargement du noyau Python",RGB(160,205,220));
+        if(g_boot_lines>=3)Txt(dc,24,106,L"[OK] Détecteur local Hey JARVIS",RGB(160,205,220));
+        if(g_boot_lines>=4)Txt(dc,24,130,L"[NET] Connexion aux services IA",RGB(255,195,100));
+        if(g_boot_lines>=5)Txt(dc,24,154,L"[OK] Synthèse vocale française",RGB(160,205,220));
+        if(g_boot_lines>=6)Txt(dc,24,178,L"[SYS] Initialisation du microphone",RGB(160,205,220));
+        if(g_boot_lines>=7)Txt(dc,24,218,L"[READY] Passage en mode discret",RGB(110,235,160));
         RECT bar={24,250,r.right-24,253};HBRUSH tr=CreateSolidBrush(RGB(20,45,58));FillRect(dc,&bar,tr);DeleteObject(tr);
         int p=(int)((GetTickCount()-g_started)*(r.right-48)/BOOT_MS);if(p>r.right-48)p=r.right-48;
         RECT f={24,250,24+p,253};HBRUSH cy=CreateSolidBrush(RGB(75,220,245));FillRect(dc,&f,cy);DeleteObject(cy);
@@ -85,12 +87,13 @@ static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_PAINT:Paint(h);return 0;
     case WM_TIMER:
+        if(g_boot && g_boot_lines<7){g_boot_lines++;InvalidateRect(h,NULL,TRUE);return 0;}
         if(g_boot && GetTickCount()-g_started>=BOOT_MS){
             g_boot=FALSE;SetWindowPos(h,HWND_TOPMOST,GetSystemMetrics(SM_CXSCREEN)-ORB_SIZE-28,GetSystemMetrics(SM_CYSCREEN)-ORB_SIZE-90,ORB_SIZE,ORB_SIZE,SWP_NOACTIVATE);
             SetLayeredWindowAttributes(h,RGB(1,1,1),0,LWA_COLORKEY);InvalidateRect(h,NULL,TRUE);
         }else if(!g_boot)PollBackend();return 0;
-    case WM_LBUTTONDOWN:if(!g_boot){g_drag=TRUE;g_drag_moved=FALSE;SetCapture(h);g_drag_offset.x=GET_X_LPARAM(l);g_drag_offset.y=GET_Y_LPARAM(l);}return 0;
-    case WM_MOUSEMOVE:if(g_drag&&(w&MK_LBUTTON)){POINT p;GetCursorPos(&p);if(abs(p.x-(g_drag_offset.x+0))>4 || abs(p.y-(g_drag_offset.y+0))>4) g_drag_moved=TRUE;SetWindowPos(h,HWND_TOPMOST,p.x-g_drag_offset.x,p.y-g_drag_offset.y,ORB_SIZE,ORB_SIZE,SWP_NOACTIVATE);}return 0;
+    case WM_LBUTTONDOWN:if(!g_boot){g_drag=TRUE;g_drag_moved=FALSE;SetCapture(h);g_drag_offset.x=GET_X_LPARAM(l);g_drag_offset.y=GET_Y_LPARAM(l);GetCursorPos(&g_drag_start);}return 0;
+    case WM_MOUSEMOVE:if(g_drag&&(w&MK_LBUTTON)){POINT p;GetCursorPos(&p);if(abs(p.x-g_drag_start.x)>4 || abs(p.y-g_drag_start.y)>4) g_drag_moved=TRUE;SetWindowPos(h,HWND_TOPMOST,p.x-g_drag_offset.x,p.y-g_drag_offset.y,ORB_SIZE,ORB_SIZE,SWP_NOACTIVATE);}return 0;
     case WM_LBUTTONUP:if(g_drag){g_drag=FALSE;ReleaseCapture();if(!g_drag_moved)SendToggle();}return 0;
     case WM_DESTROY:if(g_socket!=INVALID_SOCKET)closesocket(g_socket);PostQuitMessage(0);return 0;
     }return DefWindowProcW(h,m,w,l);
