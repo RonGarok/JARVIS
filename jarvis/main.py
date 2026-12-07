@@ -1,32 +1,33 @@
-"""Application entry point."""
+"""Python voice backend with a native Win32 C overlay."""
+import os
+import subprocess
 import sys
 from pathlib import Path
-
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtQml import QQmlApplicationEngine
-
+from PySide6.QtCore import QCoreApplication
 from jarvis.core.controller import AssistantController
-
+from jarvis.ui_bridge import UiBridge
 
 def main():
-    app = QGuiApplication(sys.argv)
+    if os.name != "nt":
+        raise RuntimeError("L'interface native JARVIS est actuellement prévue pour Windows.")
+    app = QCoreApplication(sys.argv)
     app.setApplicationName("J.A.R.V.I.S.")
     app.setOrganizationName("RonGarok")
-
     controller = AssistantController()
-    engine = QQmlApplicationEngine()
-    engine.rootContext().setContextProperty("controller", controller)
-
-    qml_path = Path(__file__).resolve().parent / "interface" / "main.qml"
-    engine.load(QUrl.fromLocalFile(str(qml_path)))
-    if not engine.rootObjects():
+    bridge = UiBridge(controller)
+    bridge.start()
+    root = Path(__file__).resolve().parents[1]
+    overlay = root / "native" / "build" / "JARVISOverlay.exe"
+    if not overlay.exists():
+        bridge.stop()
         controller.stop()
-        return 1
-
+        print("Overlay C introuvable. Compilez-le avec native/build.ps1.")
+        return 2
+    process = subprocess.Popen([str(overlay)], cwd=str(root))
+    app.aboutToQuit.connect(bridge.stop)
     app.aboutToQuit.connect(controller.stop)
+    app.aboutToQuit.connect(process.terminate)
     return app.exec()
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
