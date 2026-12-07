@@ -28,6 +28,7 @@ typedef struct {
 } BootLine;
 
 static SOCKET g_socket = INVALID_SOCKET;
+static HWND g_window = NULL;
 static BOOL g_boot = TRUE, g_drag = FALSE, g_drag_moved = FALSE;
 static BOOL g_mic_enabled = FALSE, g_bridge_seen = FALSE;
 static POINT g_drag_offset = {0,0}, g_drag_start = {0,0};
@@ -54,6 +55,7 @@ static void AddBootLine(const wchar_t *text, BOOL warning) {
     g_log[g_boot_lines].warning = warning;
     ++g_boot_lines;
     PlaySoftTone(!warning && g_boot_lines >= 6);
+    if (g_window) InvalidateRect(g_window, NULL, FALSE);
 }
 
 static BOOL ConnectBackend(void) {
@@ -426,6 +428,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         (GetSystemMetrics(SM_CYSCREEN)-BOOT_HEIGHT)/2,
         BOOT_WIDTH, BOOT_HEIGHT, NULL, NULL, inst, NULL);
     if (!win) return 3;
+    g_window = win;
     AddBootLine(L"> CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST)  [OK]", FALSE);
 
     ShowWindow(win, SW_SHOWNOACTIVATE);
