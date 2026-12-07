@@ -5,7 +5,7 @@ import requests
 from PySide6.QtCore import QThread, Signal
 
 from jarvis.config import CHAT_MODEL, OPENROUTER_API_KEY, OPENROUTER_BASE_URL
-from jarvis.core.terminal import execute_assistant_action
+from jarvis.core.terminal import describe_assistant_action, execute_assistant_action
 
 
 SYSTEM_PROMPT = """Tu es JARVIS, un assistant vocal personnel fonctionnant sur Windows.
@@ -121,12 +121,13 @@ class ChatWorker(QThread):
             message = choices[0].get("message") or {}
             tool_calls = message.get("tool_calls") or []
             if tool_calls:
+                tool_calls = tool_calls[:3]
                 messages.append({
                     "role": "assistant",
                     "content": message.get("content") or "",
                     "tool_calls": tool_calls,
                 })
-                for call in tool_calls[:3]:
+                for call in tool_calls:
                     function = call.get("function") or {}
                     name = function.get("name", "")
                     call_id = call.get("id", "")
@@ -138,7 +139,7 @@ class ChatWorker(QThread):
                             result = "Action refusée : outil ou paramètres non autorisés."
                         else:
                             action = str(args.get("action", ""))
-                            self.activity.emit(f"JARVIS exécute : {action}")
+                            self.activity.emit(describe_assistant_action(action, args))
                             result = execute_assistant_action(action, args)
                             self.activity.emit("Résultat : " + " ".join(result.split())[:130])
                     except (ValueError, TypeError) as exc:
