@@ -8,36 +8,35 @@
 - **Démarrage immersif** : assombrissement temporaire du bureau, journal lisible, événements réels du backend, puis réduction vers l'orb flottant.
 - **Audio** : détection locale « Hey JARVIS », transcription Fish Audio via OpenRouter et synthèse française Edge TTS.
 - **IA conversationnelle** : réponses via le modèle OpenRouter configuré dans `.env`, avec historique récent.
-- **Panneau latéral natif** : suivi CPU, GPU (si exposé par le pilote), RAM, disque et débit réseau ; console PowerShell intégrée.
-- **Pont local** : socket TCP limitée à `127.0.0.1:47831`, réservée à l'état, au microphone, aux métriques, au journal et aux commandes de la console.
+- **Overlay natif compact** : suivi CPU, GPU (si exposé par le pilote), RAM, disque et réseau ; journal des actions vocales exécutées par JARVIS.
+- **Pont local** : socket TCP limitée à `127.0.0.1:47831`, réservée à l'état, au microphone, aux métriques et au journal.
 
 ## Message vocal de bienvenue
 
 Au lancement, JARVIS demande au modèle OpenRouter de générer un court message de bienvenue en français. Le texte est affiché dans le journal de démarrage puis prononcé avec Edge TTS. Si OpenRouter est indisponible, un message local de secours est utilisé. Le détecteur vocal est mis en pause pendant la lecture pour éviter que JARVIS ne se réécoute lui-même.
 
-## Console PowerShell intégrée
+## Actions Windows pilotées par JARVIS
 
-Le panneau natif à droite affiche les ressources du PC et propose une console PowerShell. Les commandes sont lancées dans le contexte du compte Windows courant, sans élévation automatique. Les commandes détectées comme potentiellement destructrices déclenchent une confirmation visuelle ; cette confirmation est une précaution ergonomique, pas une sandbox de sécurité. N'exécute que des commandes dont tu comprends l'effet.
+Il n'y a **aucun champ de saisie de commandes** dans l'overlay. L'utilisateur parle à JARVIS ; le modèle peut demander une action Windows au moteur local, qui l'exécute puis transmet le résultat au modèle pour formuler la réponse. Le panneau affiche les actions et leurs résultats de façon compacte.
 
-La console accepte les commandes PowerShell habituelles, avec une durée maximale de 25 secondes et une sortie plafonnée à 5 000 caractères. Chaque commande est lancée dans un nouveau processus PowerShell : les variables et le dossier courant ne sont donc pas conservés entre deux commandes. Elle peut aussi lancer des programmes installés et des outils en ligne de commande.
+Le moteur utilise PowerShell pour les diagnostics Windows et une liste d'actions explicitement autorisées :
+- consulter les informations Windows, réseau, disques, batterie et processus ;
+- consulter les processus qui utilisent le plus de mémoire ;
+- lister le contenu d'un dossier situé dans le profil utilisateur ;
+- ouvrir la calculatrice, le Bloc-notes, l'Explorateur, le Gestionnaire des tâches ou les Paramètres ;
+- ouvrir une adresse HTTP ou HTTPS valide.
 
-Les commandes vocales de diagnostic restent volontairement en lecture seule. Elles peuvent, par exemple :
+Le modèle ne peut pas envoyer du texte PowerShell arbitraire au système. Les suppressions, modifications de fichiers, installations, changements de sécurité et commandes administrateur ne sont pas exposés comme outils. Pour ajouter une capacité, il faut ajouter et vérifier une action explicite dans `jarvis/core/terminal.py`.
 
-- afficher la configuration réseau (`ipconfig`) ;
-- lister les processus (`tasklist`) ;
-- donner le nom du PC et l'utilisateur courant ;
-- lister le contenu du dossier courant ;
-- afficher les volumes et un résumé de la mémoire ;
-- ouvrir le Bloc-notes, la calculatrice ou l'Explorateur.
+## Microphone Windows
 
-Exemples de demandes :
+JARVIS n'annonce le microphone comme actif qu'après l'ouverture effective du flux audio. Le backend essaie le périphérique d'entrée Windows par défaut, puis teste plusieurs fréquences et configurations mono/stéréo. Les périphériques WASAPI peuvent utiliser la conversion automatique du pilote.
 
-- « Hey JARVIS, terminal, affiche la configuration réseau. »
-- « Hey JARVIS, terminal, liste les processus. »
-- « Hey JARVIS, terminal, affiche les disques. »
-- « Hey JARVIS, ouvre la calculatrice. »
-
-**Important :** la console graphique est un vrai PowerShell local. Elle n'est pas exécutée en administrateur et ne contourne pas les autorisations Windows. La détection des commandes destructrices repose sur des motifs simples et ne remplace pas le jugement de l'utilisateur.
+Si le microphone ne démarre pas :
+1. Ouvre **Paramètres Windows > Confidentialité et sécurité > Microphone**.
+2. Active **Accès au microphone** et **Autoriser les applications de bureau à accéder au microphone**.
+3. Vérifie que le bon microphone est sélectionné comme entrée Windows et qu'aucune autre application ne le monopolise en mode exclusif.
+4. Si nécessaire, définis `JARVIS_MIC_DEVICE` dans `.env` avec une partie du nom du périphérique ou son index PortAudio. Le journal de JARVIS affiche les périphériques d'entrée détectés en cas d'échec.
 
 ## Compilation de l'interface C
 
@@ -88,4 +87,4 @@ JARVIS peut répondre aux questions générales prises en charge par le modèle,
 - Le texte transcrit et l'historique récent sont envoyés au modèle conversationnel via OpenRouter.
 - Le texte de bienvenue et les réponses sont transmis à Edge TTS pour la synthèse vocale.
 - Le pont local écoute uniquement sur `127.0.0.1` et exige un jeton aléatoire propre à chaque lancement avant d'accepter les commandes de la console.
-- Les commandes vocales de diagnostic sont fixes et en lecture seule ; la console PowerShell intégrée est une interface locale distincte.
+- Les actions Windows sont limitées à une liste d'outils contrôlés ; aucune commande PowerShell arbitraire n'est injectée depuis le modèle.
