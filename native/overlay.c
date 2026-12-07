@@ -125,9 +125,12 @@ static void PollBackend(void) {
     if (boot_message && *boot_message && g_boot) {
         wchar_t converted[150] = {0};
         wchar_t line[160] = {0};
+        char *endline = strpbrk(boot_message, "\r\n");
+        if (endline) *endline = 0;
         MultiByteToWideChar(CP_UTF8, 0, boot_message, -1, converted, 145);
         swprintf_s(line, 160, L"> %s", converted);
-        g_boot_message_seen = TRUE;
+        if (strstr(boot_message, "Bienvenue :") || strstr(boot_message, "OpenRouter indisponible"))
+            g_boot_message_seen = TRUE;
         AddBootLine(line, FALSE);
     }
 
