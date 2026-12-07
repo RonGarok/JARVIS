@@ -7,6 +7,7 @@ from jarvis.audio.transcription import TranscriptionWorker
 from jarvis.audio.tts import SpeechSynthesisWorker
 from jarvis.audio.wakeword import WakeWordWorker
 from jarvis.config import TTS_VOICE, WAKEWORD_MODEL, WAKEWORD_THRESHOLD
+from jarvis.core.commands import handle_local_command
 
 
 class AssistantController(QObject):
@@ -36,7 +37,7 @@ class AssistantController(QObject):
         self._player.setAudioOutput(self._audio_output)
         self._player.playbackStateChanged.connect(self._on_playback_state)
 
-        QTimer.singleShot(1400, self.start_voice_engine)
+        QTimer.singleShot(900, self.start_voice_engine)
 
     @Property(str, notify=statusChanged)
     def status(self):
@@ -89,9 +90,7 @@ class AssistantController(QObject):
         self._set_state("standby")
         self._set_status("Démarrage du système vocal…")
         self._set_microphone_enabled(True)
-        self._wake_worker = WakeWordWorker(
-            WAKEWORD_MODEL, WAKEWORD_THRESHOLD, self
-        )
+        self._wake_worker = WakeWordWorker(WAKEWORD_MODEL, WAKEWORD_THRESHOLD, self)
         self._wake_worker.status.connect(self._set_status)
         self._wake_worker.activated.connect(self._on_activation)
         self._wake_worker.utterance_ready.connect(self._on_utterance)
@@ -133,6 +132,14 @@ class AssistantController(QObject):
         self.transcriptChanged.emit()
         self._conversation.append({"role": "user", "content": text})
         self._conversation = self._conversation[-20:]
+
+        local_response = handle_local_command(text)
+        if local_response is not None:
+            self._conversation.append({"role": "assistant", "content": local_response})
+            self._conversation = self._conversation[-20:]
+            self._deliver_response(local_response)
+            return
+
         self._set_state("thinking")
         self._set_status("JARVIS réfléchit avec ERNIE…")
         self._chat_worker = ChatWorker(self._conversation.copy(), self)
@@ -144,10 +151,13 @@ class AssistantController(QObject):
     def _on_chat_response(self, answer: str):
         self._conversation.append({"role": "assistant", "content": answer})
         self._conversation = self._conversation[-20:]
+        self._deliver_response(answer)
+
+    def _deliver_response(self, answer: str):
         self._response = answer
         self.responseChanged.emit()
         self._set_state("speaking")
-        self._set_status("Préparation de la réponse vocale…")
+        self._set_status("JARVIS vous répond…")
         self._speak(answer)
 
     def _speak(self, text: str):
