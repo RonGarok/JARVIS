@@ -10,7 +10,8 @@ class SystemMetrics:
     def __init__(self):
         self._last_net = psutil.net_io_counters()
         self._last_time = time.monotonic()
-        self._gpu_cache = ("N/D", 0.0)
+        self._gpu_cache = "N/D"
+        self._last_gpu_update = 0.0
 
     @staticmethod
     def _gpu_usage():
@@ -64,7 +65,10 @@ class SystemMetrics:
         down = max(0, counters.bytes_recv - self._last_net.bytes_recv) / elapsed
         up = max(0, counters.bytes_sent - self._last_net.bytes_sent) / elapsed
         self._last_net, self._last_time = counters, now
-        gpu, _ = self._gpu_usage()
+        if now - self._last_gpu_update >= 5.0:
+            self._gpu_cache = self._gpu_usage()[0]
+            self._last_gpu_update = now
+        gpu = self._gpu_cache
         return {
             "cpu": f"{cpu:.0f}%",
             "gpu": gpu,
