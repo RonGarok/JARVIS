@@ -2,9 +2,7 @@
 import os
 import subprocess
 import sys
-import webbrowser
 from pathlib import Path
-from urllib.parse import urlparse
 
 from PySide6.QtCore import QThread, Signal
 
@@ -93,14 +91,6 @@ def execute_assistant_action(action: str, arguments: dict | None = None) -> str:
         except OSError as exc:
             return f"Impossible d'ouvrir {app} : {exc}"
 
-    if action == "open_url":
-        url = str(arguments.get("url", "")).strip()
-        parsed = urlparse(url)
-        if parsed.scheme not in ("https", "http") or not parsed.netloc:
-            return "Adresse refusée : seule une adresse HTTP ou HTTPS valide est autorisée."
-        webbrowser.open(url, new=2)
-        return "Ouverture de l'adresse dans le navigateur demandée."
-
     if action == "list_files":
         requested = str(arguments.get("path", "")).strip()
         home = Path.home().resolve()
@@ -145,7 +135,6 @@ ACTION_LABELS = {
     "battery_info": "Lecture de l'état de la batterie",
     "top_memory_processes": "Recherche des applications les plus gourmandes en RAM",
     "open_app": "Ouverture d'une application",
-    "open_url": "Ouverture d'une adresse web",
     "list_files": "Lecture du contenu d'un dossier utilisateur",
 }
 
@@ -155,7 +144,6 @@ def describe_assistant_action(action: str, arguments: dict | None = None) -> str
     label = ACTION_LABELS.get(action, "Action Windows")
     if action == "open_app":
         return f"{label} : {arguments.get('app', 'application')}"
-    if action == "open_url":
         return f"{label} : {str(arguments.get('url', ''))[:70]}"
     if action == "list_files":
         return f"{label} : {str(arguments.get('path') or 'Dossier personnel')[:70]}"
