@@ -51,7 +51,7 @@ class WakeWordWorker(QThread):
                         continue
 
                     chunk, _ = stream.read(1280)
-                    samples = np.frombuffer(chunk, dtype=np.int16)
+                    samples = np.asarray(chunk, dtype=np.int16).reshape(-1)
                     scores = model.predict(samples)
                     score = max(scores.values(), default=0.0)
                     if score < self.threshold:
@@ -65,8 +65,8 @@ class WakeWordWorker(QThread):
                         if not self._running:
                             break
                         audio, _ = stream.read(1280)
-                        captured.append(audio)
-                        pcm = np.frombuffer(audio, dtype=np.int16).astype(np.float32)
+                        captured.append(audio.tobytes())
+                        pcm = np.asarray(audio, dtype=np.int16).reshape(-1).astype(np.float32)
                         rms = float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0
                         quiet_blocks = quiet_blocks + 1 if rms < 450 else 0
                         if quiet_blocks >= 12 and len(captured) >= 12:
