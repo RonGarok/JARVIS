@@ -59,7 +59,7 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Renseigne `OPENROUTER_API_KEY` dans le fichier local `.env`. Ne partage jamais ce fichier.
+Renseigne `OPENROUTER_API_KEY` dans le fichier local `.env`. Ne partage jamais ce fichier.\n\nPour tester réellement la connexion et recevoir une réponse du modèle :\n\n```powershell\npython -m jarvis.openrouter_test\n```\n\nLe test affiche le code HTTP et le modèle ayant répondu, sans afficher la clé API.
 
 ## Lancement
 
