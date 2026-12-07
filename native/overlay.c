@@ -29,7 +29,6 @@ static POINT g_drag_offset = {0,0}, g_drag_start = {0,0};
 static int g_boot_lines = 0;
 static COLORREF g_state_color = RGB(65,190,225);
 static DWORD g_started;
-static float g_phase = 0.0f;
 
 static BOOL ConnectBackend(void) {
     if (g_socket != INVALID_SOCKET) return TRUE;
@@ -139,6 +138,7 @@ static void DrawArc(HDC dc, int cx, int cy, int radius, float start, float sweep
 }
 
 static void DrawOrb(HDC dc, int w, int h) {
+    const int u = SCALE;
     const int cx = w / 2, cy = h / 2;
     float t = (float)GetTickCount() * 0.001f;
     float breathe = 0.5f + 0.5f * sinf(t * 1.65f);
@@ -149,17 +149,17 @@ static void DrawOrb(HDC dc, int w, int h) {
     HPEN ring = CreatePen(PS_SOLID, 1, ScaleColor(glow, 0.32f + 0.12f * breathe));
     HGDIOBJ oldPen = SelectObject(dc, ring);
     HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-    Ellipse(dc, cx - 48, cy - 48, cx + 48, cy + 48);
-    Ellipse(dc, cx - 34, cy - 34, cx + 34, cy + 34);
+    Ellipse(dc, cx - 48*u, cy - 48*u, cx + 48*u, cy + 48*u);
+    Ellipse(dc, cx - 34*u, cy - 34*u, cx + 34*u, cy + 34*u);
     SelectObject(dc, oldPen);
     SelectObject(dc, oldBrush);
     DeleteObject(ring);
 
-    DrawArc(dc, cx, cy, 55, t * 38.0f, 104.0f, ScaleColor(glow, 0.95f), 2);
-    DrawArc(dc, cx, cy, 55, -t * 27.0f + 155.0f, 62.0f, ScaleColor(glow, 0.65f), 2);
-    DrawArc(dc, cx, cy, 42, t * 52.0f + 35.0f, 78.0f, ScaleColor(glow, 0.82f), 2);
+    DrawArc(dc, cx, cy, 55*u, t * 38.0f, 104.0f, ScaleColor(glow, 0.95f), 2*u);
+    DrawArc(dc, cx, cy, 55*u, -t * 27.0f + 155.0f, 62.0f, ScaleColor(glow, 0.65f), 2*u);
+    DrawArc(dc, cx, cy, 42*u, t * 52.0f + 35.0f, 78.0f, ScaleColor(glow, 0.82f), 2*u);
 
-    int core = (int)(10.0f * pulse);
+    int core = (int)(10.0f * pulse * u);
     HBRUSH coreBrush = CreateSolidBrush(ScaleColor(glow, 0.18f + 0.12f * breathe));
     HPEN corePen = CreatePen(PS_SOLID, 1, ScaleColor(glow, 0.85f));
     HGDIOBJ op = SelectObject(dc, corePen);
@@ -173,9 +173,9 @@ static void DrawOrb(HDC dc, int w, int h) {
     /* Small circular satellites; no square particles. */
     for (int i = 0; i < 3; ++i) {
         float a = t * (i == 1 ? -0.42f : 0.31f) + i * 2.0943951f;
-        int x = cx + (int)(cosf(a) * 55.0f);
-        int y = cy + (int)(sinf(a) * 55.0f);
-        int r = (i == 0) ? 2 : 1;
+        int x = cx + (int)(cosf(a) * 55.0f * u);
+        int y = cy + (int)(sinf(a) * 55.0f * u);
+        int r = (i == 0) ? 2*u : 1*u;
         HBRUSH dot = CreateSolidBrush(ScaleColor(glow, 0.8f));
         HGDIOBJ od = SelectObject(dc, dot);
         Ellipse(dc, x-r, y-r, x+r+1, y+r+1);
@@ -277,7 +277,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
     case WM_TIMER:
         if (w == ANIM_TIMER) {
-            g_phase += 0.016f;
             if (g_boot) {
                 DWORD elapsed = GetTickCount() - g_started;
                 int wanted = (int)(elapsed / BOOT_STEP_MS);
