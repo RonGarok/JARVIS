@@ -95,11 +95,16 @@ class AssistantController(QObject):
         self._set_status("Démarrage du système vocal…")
         self._set_microphone_enabled(True)
         self._wake_worker = WakeWordWorker(WAKEWORD_MODEL, WAKEWORD_THRESHOLD, self)
-        self._wake_worker.status.connect(self._set_status)
+        self._wake_worker.status.connect(self._on_wake_status)
         self._wake_worker.activated.connect(self._on_activation)
         self._wake_worker.utterance_ready.connect(self._on_utterance)
         self._wake_worker.failed.connect(self._on_wakeword_error)
         self._wake_worker.start()
+
+    @Slot(str)
+    def _on_wake_status(self, message: str):
+        self._set_status(message)
+        self.bootLog.emit("Wake word : " + message)
 
     @Slot()
     def startup_greeting(self):
@@ -161,6 +166,7 @@ class AssistantController(QObject):
         self._set_state("processing")
         self._set_listening(False)
         self._set_status("Transcription avec Fish Audio via OpenRouter…")
+        self.bootLog.emit("Audio : capture terminée, envoi vers Fish Audio")
         self._transcription_worker = TranscriptionWorker(audio, self)
         self._transcription_worker.completed.connect(self._on_transcription)
         self._transcription_worker.failed.connect(self._on_audio_error)
@@ -190,6 +196,7 @@ class AssistantController(QObject):
 
     @Slot(str)
     def _on_chat_response(self, answer: str):
+        self.bootLog.emit("OpenRouter : réponse conversationnelle reçue")
         self._conversation.append({"role": "assistant", "content": answer})
         self._conversation = self._conversation[-20:]
         self._deliver_response(answer)
@@ -211,6 +218,7 @@ class AssistantController(QObject):
 
     @Slot(str)
     def _play_audio(self, path: str):
+        self.bootLog.emit("Edge TTS : synthèse terminée, lecture audio")
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.play()
 
