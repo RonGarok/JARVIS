@@ -20,6 +20,7 @@ données de configuration. Demande une précision si la demande est réellement 
 class ChatWorker(QThread):
     completed = Signal(str)
     failed = Signal(str)
+    connected = Signal(str)
 
     def __init__(self, conversation: list[dict], parent=None):
         super().__init__(parent)
@@ -61,6 +62,7 @@ class ChatWorker(QThread):
             if not answer:
                 self.failed.emit("La réponse du modèle est vide.")
                 return
+            self.connected.emit(f"OpenRouter OK — {CHAT_MODEL} — HTTP {response.status_code}")
             self.completed.emit(answer)
         except requests.HTTPError as exc:
             detail = exc.response.text[:700] if exc.response is not None else ""
