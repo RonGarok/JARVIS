@@ -201,7 +201,7 @@ ApplicationWindow {
         Row {
             width: parent.width
             Text {
-                text: "MICROPHONE  /  " + (controller.listening ? "CAPTURE" : "VEILLE")
+                text: "WAKE WORD LOCAL  /  " + (controller.listening ? "CAPTURE" : "ACTIF")
                 color: controller.listening ? root.cyan : root.muted
                 font.pixelSize: 9
                 font.letterSpacing: 1
