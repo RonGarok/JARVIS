@@ -8,7 +8,6 @@ from jarvis.audio.tts import SpeechSynthesisWorker
 from jarvis.audio.wakeword import WakeWordWorker
 from jarvis.config import TTS_VOICE, WAKEWORD_MODEL, WAKEWORD_THRESHOLD
 from jarvis.core.commands import handle_local_command
-from jarvis.core.terminal import PowerShellWorker
 from jarvis.system_metrics import SystemMetricsWorker
 
 
@@ -37,7 +36,6 @@ class AssistantController(QObject):
         self._chat_worker = None
         self._startup_worker = None
         self._tts_worker = None
-        self._shell_worker = None
         self._startup_greeting_started = False
         self._metrics_text = "N/D;N/D;N/D;N/D;N/D;N/D"
         self._metrics_worker = SystemMetricsWorker(self)
@@ -120,29 +118,14 @@ class AssistantController(QObject):
         self.bootLog.emit("Monitoring : " + error[:100])
 
     @Slot(str)
-    def runShellCommand(self, command: str):
-        command = command.strip()
-        if not command:
-            return
-        if self._shell_worker and self._shell_worker.isRunning():
-            self._set_shell_output("Une commande est déjà en cours. Attendez sa fin.")
-            return
-        self.bootLog.emit("[SHELL] " + command[:110])
-        self._set_shell_output("Exécution PowerShell…")
-        self._shell_worker = PowerShellWorker(command, self)
-        self._shell_worker.completed.connect(self._on_shell_completed)
-        self._shell_worker.start()
+    def _on_action_activity(self, message: str):
+        self._set_shell_output(message[:180])
+        self.bootLog.emit(message[:150])
 
     def _set_shell_output(self, value: str):
         if self._shell_output != value:
             self._shell_output = value
             self.shellOutputChanged.emit()
-
-    @Slot(str)
-    def _on_shell_completed(self, output: str):
-        self._set_shell_output(output)
-        first_line = " ".join(output.split())[:125]
-        self.bootLog.emit("[SHELL] " + first_line)
 
     @Slot()
     def start_voice_engine(self):
@@ -150,7 +133,8 @@ class AssistantController(QObject):
             return
         self._set_state("standby")
         self._set_status("Démarrage du système vocal…")
-        self._set_microphone_enabled(True)
+        self._set_microphone_enabled(False)
+        self._set_status("Ouverture du microphone…")
         self._wake_worker = WakeWordWorker(WAKEWORD_MODEL, WAKEWORD_THRESHOLD, self)
         self._wake_worker.status.connect(self._on_wake_status)
         self._wake_worker.activated.connect(self._on_activation)
@@ -161,7 +145,12 @@ class AssistantController(QObject):
     @Slot(str)
     def _on_wake_status(self, message: str):
         self._set_status(message)
-        self.bootLog.emit("Micro : " + message)
+        if message.startswith("Micro prêt —"):
+            self._set_microphone_enabled(True)
+            self._set_state("standby")
+            self.bootLog.emit("Microphone prêt : capture audio active")
+        else:
+            self.bootLog.emit("Micro : " + message)
 
     @Slot()
     def startup_greeting(self):
@@ -182,6 +171,7 @@ class AssistantController(QObject):
             ),
         }], self)
         self._startup_worker.connected.connect(self._on_openrouter_connected)
+        self._startup_worker.activity.connect(self._on_action_activity)
         self._startup_worker.completed.connect(self._on_startup_greeting)
         self._startup_worker.failed.connect(self._on_startup_greeting_failed)
         self._startup_worker.start()
@@ -254,6 +244,7 @@ class AssistantController(QObject):
         self._set_status("JARVIS réfléchit avec OpenRouter…")
         self._chat_worker = ChatWorker(self._conversation.copy(), self)
         self._chat_worker.connected.connect(self._on_openrouter_connected)
+        self._chat_worker.activity.connect(self._on_action_activity)
         self._chat_worker.completed.connect(self._on_chat_response)
         self._chat_worker.failed.connect(self._on_chat_error)
         self._chat_worker.start()
@@ -337,7 +328,5 @@ class AssistantController(QObject):
         if self._wake_worker and self._wake_worker.isRunning():
             self._wake_worker.stop()
             self._wake_worker.wait(2500)
-        if self._shell_worker and self._shell_worker.isRunning():
-            self._shell_worker.wait(26000)
         self._set_microphone_enabled(False)
         self._player.stop()
