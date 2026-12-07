@@ -109,9 +109,33 @@ static BOOL ConnectBackend(void) {
 
     nb = 0;
     ioctlsocket(s, FIONBIO, &nb);
-    DWORD timeout = 120;
+    DWORD timeout = 1000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
+
+    wchar_t token_w[160] = {0};
+    DWORD token_len = GetEnvironmentVariableW(L"JARVIS_BRIDGE_TOKEN", token_w, 160);
+    if (token_len == 0 || token_len >= 160) {
+        closesocket(s);
+        return FALSE;
+    }
+    char token[512] = {0};
+    if (!WideCharToMultiByte(CP_UTF8, 0, token_w, -1, token, sizeof(token), NULL, NULL)) {
+        closesocket(s);
+        return FALSE;
+    }
+    char auth[600];
+    snprintf(auth, sizeof(auth), "AUTH|%s\\n", token);
+    if (send(s, auth, (int)strlen(auth), 0) <= 0) {
+        closesocket(s);
+        return FALSE;
+    }
+    char auth_reply[32] = {0};
+    int auth_bytes = recv(s, auth_reply, sizeof(auth_reply)-1, 0);
+    if (auth_bytes <= 0 || strncmp(auth_reply, "AUTH_OK", 7) != 0) {
+        closesocket(s);
+        return FALSE;
+    }
     g_socket = s;
     AddBootLine(L"> connect(127.0.0.1:47831)  [OK]", FALSE);
     return TRUE;
