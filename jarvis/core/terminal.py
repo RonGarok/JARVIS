@@ -1,12 +1,59 @@
-"""Restricted Windows command runner for JARVIS.
-
-Only fixed, read-only commands are exposed. No shell text from the user is
-passed to cmd.exe or PowerShell, preventing command injection.
-"""
+"""Local PowerShell command runner for the native JARVIS console."""
+import re
 import subprocess
 import sys
 
-# Each action maps to a fixed executable and fixed argument list.
+from PySide6.QtCore import QThread, Signal
+
+
+class PowerShellWorker(QThread):
+    completed = Signal(str)
+
+    def __init__(self, command: str, parent=None):
+        super().__init__(parent)
+        self.command = command
+
+    def run(self):
+        if sys.platform != "win32":
+            self.completed.emit("Le shell JARVIS est disponible uniquement sous Windows.")
+            return
+        command = self.command.strip()
+        if not command:
+            self.completed.emit("Entre une commande PowerShell.")
+            return
+        if len(command) > 1200:
+            self.completed.emit("Commande trop longue (maximum : 1200 caractères).")
+            return
+        try:
+            result = subprocess.run(
+                ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "RemoteSigned", "-Command", command],
+                shell=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=25,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            output = (result.stdout or "").strip()
+            error = (result.stderr or "").strip()
+            if error:
+                output = (output + "\n" + error).strip()
+            if not output:
+                output = f"Commande terminée (code {result.returncode})."
+            if len(output) > 5000:
+                output = output[:5000] + "\n… sortie tronquée."
+            self.completed.emit(output)
+        except subprocess.TimeoutExpired:
+            self.completed.emit("Délai dépassé (25 secondes).")
+        except OSError as exc:
+            self.completed.emit(f"Impossible de lancer PowerShell : {exc}")
+
+
+# Voice-triggered diagnostics remain explicit and read-only.
+import subprocess as _subprocess
+
 COMMANDS = {
     "terminal affiche la configuration reseau": (["ipconfig"], "Configuration réseau"),
     "terminal affiche ipconfig": (["ipconfig"], "Configuration réseau"),
@@ -47,31 +94,23 @@ ALIASES = {
 
 
 def run_safe_terminal_command(intent: str) -> str | None:
-    """Run a pre-approved diagnostic command, never arbitrary shell input."""
+    """Run a pre-approved diagnostic command, never arbitrary shell text."""
     if sys.platform != "win32":
         return None
     key = ALIASES.get(intent, intent)
     spec = COMMANDS.get(key)
     if spec is None:
         return None
-
     argv, label = spec
     try:
-        completed = subprocess.run(
-            argv,
-            shell=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        completed = _subprocess.run(
+            argv, shell=False, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=10,
+            creationflags=getattr(_subprocess, "CREATE_NO_WINDOW", 0),
         )
         output = (completed.stdout or completed.stderr).strip()
         if not output:
             return f"{label} : aucune sortie (code {completed.returncode})."
-        # Voice responses must stay short; the full command output is retained
-        # only in the local process, not sent to any remote service.
         lines = output.splitlines()
         preview = "\n".join(lines[:9])
         if len(lines) > 9:
@@ -79,7 +118,7 @@ def run_safe_terminal_command(intent: str) -> str | None:
         if len(preview) > 1100:
             preview = preview[:1100] + "…"
         return f"{label} :\n{preview}"
-    except subprocess.TimeoutExpired:
+    except _subprocess.TimeoutExpired:
         return f"{label} : la commande a dépassé le délai autorisé."
     except OSError as exc:
         return f"{label} : impossible d'exécuter la commande ({exc})."
