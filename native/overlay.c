@@ -22,7 +22,7 @@
 #define BOOT_HEIGHT 780
 #define BOOT_MAX_LINES 20
 #define PANEL_WIDTH 440
-#define PANEL_HEIGHT 610
+#define PANEL_HEIGHT 560
 #define ID_COMMAND 101
 #define ID_RUN 102
 
@@ -485,6 +485,7 @@ static void FinishBoot(HWND h) {
     g_boot = FALSE;
     int x = GetSystemMetrics(SM_CXSCREEN) - ORB_SIZE - 36;
     int y = GetSystemMetrics(SM_CYSCREEN) - ORB_SIZE - 92;
+    if (GetSystemMetrics(SM_CYSCREEN) < PANEL_HEIGHT + ORB_SIZE + 50) x = 36;
     SetWindowPos(h, HWND_TOPMOST, x, y, ORB_SIZE, ORB_SIZE, SWP_NOACTIVATE);
     if (g_panel) ShowWindow(g_panel, SW_SHOWNOACTIVATE);
     InvalidateRect(h, NULL, FALSE);
@@ -542,10 +543,10 @@ static void DrawPanel(HWND h) {
     SetTextColor(dc, RGB(135,165,180));
     TextOutW(dc, 20, 365, L"JOURNAL D'ACTIVITÉ", 18);
     SetTextColor(dc, RGB(135,165,180));
-    TextOutW(dc, 20, 482, L"POWERSHELL  /  COMMANDE", 23);
+    TextOutW(dc, 20, 455, L"POWERSHELL  /  COMMANDE", 23);
     SelectObject(dc, mono);
     SetTextColor(dc, RGB(165,195,205));
-    int first = g_panel_log_count > 5 ? g_panel_log_count - 5 : 0;
+    int first = g_panel_log_count > 3 ? g_panel_log_count - 3 : 0;
     for (int i = first; i < g_panel_log_count; ++i)
         TextOutW(dc, 22, 390 + (i-first)*20, g_panel_logs[i],
                  (int)wcslen(g_panel_logs[i]));
@@ -566,15 +567,15 @@ static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE:
         g_command_edit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-            WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, 18, 510, 300, 30,
+            WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, 18, 480, 300, 30,
             h, (HMENU)(INT_PTR)ID_COMMAND, GetModuleHandleW(NULL), NULL);
         g_old_edit_proc = (WNDPROC)SetWindowLongPtrW(g_command_edit, GWLP_WNDPROC,
             (LONG_PTR)CommandEditProc);
         CreateWindowExW(0, L"BUTTON", L"EXEC", WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
-            326, 510, 88, 30, h, (HMENU)(INT_PTR)ID_RUN, GetModuleHandleW(NULL), NULL);
+            326, 480, 88, 30, h, (HMENU)(INT_PTR)ID_RUN, GetModuleHandleW(NULL), NULL);
         g_shell_output = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", g_shell_text,
             WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|ES_NOHIDESEL,
-            18, 548, 396, 54, h, NULL, GetModuleHandleW(NULL), NULL);
+            18, 518, 396, 38, h, NULL, GetModuleHandleW(NULL), NULL);
         return 0;
     case WM_COMMAND:
         if (LOWORD(w) == ID_RUN) {
@@ -589,7 +590,7 @@ static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return (LRESULT)g_panel_brush;
     }
     case WM_CTLCOLOREDIT: {
-        HDC dc = (HDC)wParam;
+        HDC dc = (HDC)w;
         SetTextColor(dc, RGB(225,240,245));
         SetBkColor(dc, RGB(18,30,40));
         return (LRESULT)g_panel_brush;
@@ -701,7 +702,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     int panelX = GetSystemMetrics(SM_CXSCREEN) - PANEL_WIDTH - 24;
     g_panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         pwc.lpszClassName, L"JARVIS System Monitor", WS_POPUP,
-        panelX, 70, PANEL_WIDTH, PANEL_HEIGHT,
+        panelX, 24, PANEL_WIDTH, PANEL_HEIGHT,
         NULL, NULL, inst, NULL);
     if (!g_panel) return 5;
     HRGN panelRegion = CreateRoundRectRgn(0, 0, PANEL_WIDTH+1, PANEL_HEIGHT+1, 18, 18);
