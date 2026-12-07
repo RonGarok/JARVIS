@@ -157,6 +157,7 @@ class WakeWordWorker(QThread):
             channels = None
             errors = []
             for options in self._stream_options(sd, device_index, device_info):
+                candidate = None
                 try:
                     candidate = sd.InputStream(
                         **options,
