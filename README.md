@@ -19,7 +19,7 @@ Au lancement, JARVIS demande au modèle OpenRouter de générer un court message
 
 Le panneau natif à droite affiche les ressources du PC et propose une console PowerShell. Les commandes sont lancées dans le contexte du compte Windows courant, sans élévation automatique. Les commandes détectées comme potentiellement destructrices déclenchent une confirmation visuelle ; cette confirmation est une précaution ergonomique, pas une sandbox de sécurité. N'exécute que des commandes dont tu comprends l'effet.
 
-La console accepte les commandes PowerShell habituelles, avec une durée maximale de 25 secondes et une sortie plafonnée à 5 000 caractères. Elle peut aussi lancer des programmes installés et des outils en ligne de commande.
+La console accepte les commandes PowerShell habituelles, avec une durée maximale de 25 secondes et une sortie plafonnée à 5 000 caractères. Chaque commande est lancée dans un nouveau processus PowerShell : les variables et le dossier courant ne sont donc pas conservés entre deux commandes. Elle peut aussi lancer des programmes installés et des outils en ligne de commande.
 
 Les commandes vocales de diagnostic restent volontairement en lecture seule. Elles peuvent, par exemple :
 
@@ -87,5 +87,5 @@ JARVIS peut répondre aux questions générales prises en charge par le modèle,
 - L'audio est envoyé à Fish Audio via OpenRouter après activation.
 - Le texte transcrit et l'historique récent sont envoyés au modèle conversationnel via OpenRouter.
 - Le texte de bienvenue et les réponses sont transmis à Edge TTS pour la synthèse vocale.
-- Le pont local écoute uniquement sur `127.0.0.1`.
+- Le pont local écoute uniquement sur `127.0.0.1` et exige un jeton aléatoire propre à chaque lancement avant d'accepter les commandes de la console.
 - Les commandes vocales de diagnostic sont fixes et en lecture seule ; la console PowerShell intégrée est une interface locale distincte.
