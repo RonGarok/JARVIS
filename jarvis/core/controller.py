@@ -36,6 +36,7 @@ class AssistantController(QObject):
         self._audio_output = QAudioOutput(self)
         self._player = QMediaPlayer(self)
         self._player.setAudioOutput(self._audio_output)
+        self._player.playbackStateChanged.connect(self._on_playback_state)
 
         QTimer.singleShot(1400, self.start_voice_engine)
 
@@ -74,6 +75,7 @@ class AssistantController(QObject):
             self._listening = value
             self.listeningChanged.emit()
 
+    @Slot()
     def start_voice_engine(self):
         self._set_state("standby")
         self._set_status("Démarrage du système vocal…")
@@ -113,7 +115,7 @@ class AssistantController(QObject):
         self._response = self._make_v02_response(text)
         self.responseChanged.emit()
         self._set_state("speaking")
-        self._set_status("Réponse vocale…")
+        self._set_status("Préparation de la réponse vocale…")
         self._speak(self._response)
 
     def _make_v02_response(self, text: str) -> str:
@@ -123,10 +125,14 @@ class AssistantController(QObject):
         if "heure" in normalized:
             return f"Il est {datetime.now().strftime('%H heures %M')}."
         if "qui es-tu" in normalized or "qui êtes-vous" in normalized:
-            return "Je suis JARVIS, votre assistant personnel. Mon moteur conversationnel complet arrive dans la prochaine version."
+            return (
+                "Je suis JARVIS, votre assistant personnel. "
+                "Mon moteur conversationnel complet arrive dans la prochaine version."
+            )
         return (
             f"J'ai bien reçu votre demande : {text}. "
-            "La reconnaissance vocale fonctionne. Mon intelligence conversationnelle complète sera intégrée en version 0.3."
+            "La reconnaissance vocale fonctionne. "
+            "Mon intelligence conversationnelle complète sera intégrée en version 0.3."
         )
 
     def _speak(self, text: str):
@@ -139,21 +145,27 @@ class AssistantController(QObject):
     def _play_audio(self, path: str):
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.play()
-        self._player.playbackStateChanged.connect(self._on_playback_state)
 
     @Slot()
     def _on_playback_state(self, state):
         if state == QMediaPlayer.PlaybackState.StoppedState:
+            if self._wake_worker:
+                self._wake_worker.resume()
             self._set_state("standby")
             self._set_status('En veille — dites « Hey JARVIS »')
 
     @Slot(str)
     def _on_audio_error(self, message: str):
+        if self._wake_worker:
+            self._wake_worker.resume()
+        self._set_listening(False)
         self._set_state("error")
         self._set_status(message)
 
     @Slot(str)
     def _on_tts_error(self, message: str):
+        if self._wake_worker:
+            self._wake_worker.resume()
         self._set_state("standby")
         self._set_status(message)
 
