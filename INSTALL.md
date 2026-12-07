@@ -30,7 +30,7 @@ JARVIS starts with its holographic window and attempts to initialize the local w
 ## Notes
 - Wake-word detection runs locally. The microphone stream is not continuously uploaded.
 - Speech transcription requires an OpenAI API key and an Internet connection.
-- French speech output uses Edge TTS and also requires an Internet connection.
+- French speech output uses Edge TTS and also requires an Internet connection. The response text is sent to the speech provider for synthesis.
 - If the wake-word model cannot initialize, the UI displays the error instead of silently pretending to listen.
 - Press Escape to close the application.
 - v0.2 is an audio prototype. Full conversational reasoning and computer-control modules are planned for later versions.
