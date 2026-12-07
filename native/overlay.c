@@ -129,7 +129,7 @@ static void PollBackend(void) {
         if (endline) *endline = 0;
         MultiByteToWideChar(CP_UTF8, 0, boot_message, -1, converted, 145);
         swprintf_s(line, 160, L"> %s", converted);
-        if (strstr(boot_message, "Bienvenue :") || strstr(boot_message, "OpenRouter indisponible"))
+        if (strstr(boot_message, "Bienvenue :") || strstr(boot_message, "OpenRouter ERREUR"))
             g_boot_message_seen = TRUE;
         AddBootLine(line, FALSE);
     }
@@ -252,7 +252,7 @@ static void DrawBoot(HDC dc, int w, int h) {
     HFONT subtitle = CreateFontW(-16*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    HFONT mono = CreateFontW(-21*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    HFONT mono = CreateFontW(-23*SCALE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         FIXED_PITCH | FF_MODERN, L"Cascadia Mono");
 
@@ -393,7 +393,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 FinishBoot(h);
             } else if (g_bridge_seen && g_boot_message_seen && GetTickCount() - g_started >= 4200) {
                 FinishBoot(h);
-            } else if (g_bridge_seen && GetTickCount() - g_started >= 15000 && !g_boot_message_seen) {
+            } else if (g_bridge_seen && GetTickCount() - g_started >= 25000 && !g_boot_message_seen) {
                 AddBootLine(L"> startup greeting timeout  [WARN]", TRUE);
                 FinishBoot(h);
             }
