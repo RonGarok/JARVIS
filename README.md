@@ -24,7 +24,6 @@ Le moteur utilise PowerShell pour les diagnostics Windows et une liste d'actions
 - consulter les processus qui utilisent le plus de mémoire ;
 - lister le contenu d'un dossier situé dans le profil utilisateur ;
 - ouvrir la calculatrice, le Bloc-notes, l'Explorateur, le Gestionnaire des tâches ou les Paramètres ;
-- ouvrir une adresse HTTP ou HTTPS valide.
 
 Le modèle ne peut pas envoyer du texte PowerShell arbitraire au système. Les suppressions, modifications de fichiers, installations, changements de sécurité et commandes administrateur ne sont pas exposés comme outils. Pour ajouter une capacité, il faut ajouter et vérifier une action explicite dans `jarvis/core/terminal.py`.
 
